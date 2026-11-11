@@ -46,6 +46,19 @@ describe('EdgeStack', () => {
     template.resourceCountIs('AWS::CloudFront::Distribution', 1);
   });
 
+  // The ALB 403s any request without X-Origin-Verify (ComputeStack), so losing this
+  // header on a redeploy is a full outage. Logical ID locked: the live distribution.
+  test('ALB origin sends X-Origin-Verify from Secrets Manager (by name, never a literal)', () => {
+    const dists = template.findResources('AWS::CloudFront::Distribution');
+    expect(Object.keys(dists)).toEqual(['Distribution830FAC52']);
+    const origins = (Object.values(dists)[0] as any).Properties.DistributionConfig.Origins;
+    expect(origins).toHaveLength(1);
+    expect(origins[0].OriginCustomHeaders).toEqual([{
+      HeaderName: 'X-Origin-Verify',
+      HeaderValue: '{{resolve:secretsmanager:ontology-mfg/dev/cloudfront-origin-verify:SecretString:::}}',
+    }]);
+  });
+
   test('Lambda@Edge function (viewer-request)', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'index.handler',

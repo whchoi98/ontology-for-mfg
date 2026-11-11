@@ -107,6 +107,72 @@ describe('ComputeStack', () => {
     });
   });
 
+  // CloudFront → ALB origin verification (live since 2026-11-11, out-of-band first).
+  // A redeploy that loses any of this reopens the ALB to every CloudFront distribution.
+  describe('X-Origin-Verify gate on the :80 listener', () => {
+    const ORIGIN_REF = '{{resolve:secretsmanager:ontology-mfg/dev/cloudfront-origin-verify:SecretString:::}}';
+    const headerCondition = {
+      Field: 'http-header',
+      HttpHeaderConfig: { HttpHeaderName: 'X-Origin-Verify', Values: [ORIGIN_REF] },
+    };
+    const rules = () => Object.values(template.findResources('AWS::ElasticLoadBalancingV2::ListenerRule')) as any[];
+
+    test('default action is a fixed 403, never a forward', () => {
+      template.hasResourceProperties('AWS::ElasticLoadBalancingV2::Listener', {
+        Port: 80,
+        DefaultActions: [{
+          Type: 'fixed-response',
+          FixedResponseConfig: { StatusCode: '403', ContentType: 'text/plain', MessageBody: 'Forbidden' },
+        }],
+      });
+    });
+
+    test('api rule (priority 10) needs /api/* and the header', () => {
+      template.hasResourceProperties('AWS::ElasticLoadBalancingV2::ListenerRule', {
+        Priority: 10,
+        Conditions: Match.arrayWith([
+          Match.objectLike({ Field: 'path-pattern', PathPatternConfig: { Values: ['/api/*'] } }),
+          headerCondition,
+        ]),
+        Actions: [Match.objectLike({ Type: 'forward', TargetGroupArn: { Ref: 'AlbHttpListenerApiTargetGroup47BD0ADD' } })],
+      });
+    });
+
+    test('web rule (priority 100) needs the header', () => {
+      template.hasResourceProperties('AWS::ElasticLoadBalancingV2::ListenerRule', {
+        Priority: 100,
+        Conditions: [headerCondition],
+        Actions: [Match.objectLike({ Type: 'forward', TargetGroupArn: { Ref: 'AlbHttpListenerWebTargetGroup69202507' } })],
+      });
+    });
+
+    test('every forward rule carries the header; 50000 stays free for the out-of-band rule', () => {
+      expect(rules()).toHaveLength(2);
+      for (const rule of rules()) {
+        expect(rule.Properties.Conditions).toContainEqual(headerCondition);
+        expect(rule.Properties.Priority).not.toBe(50000);
+      }
+    });
+
+    // Name, not partial ARN: "...-verify" ends in hyphen + 6 chars, which Secrets Manager
+    // reads as the ARN's random suffix (ResourceNotFoundException at deploy time).
+    test('header value is a by-name Secrets Manager dynamic reference, never a literal', () => {
+      const json = JSON.stringify(template.toJSON());
+      expect(json).toContain(ORIGIN_REF);
+      expect(json).not.toMatch(/secret:ontology-mfg\/dev\/cloudfront-origin-verify/);
+    });
+
+    // Existing ALB / listener / target groups / api rule must update in place.
+    test('ALB resources keep their deployed logical IDs', () => {
+      const ids = Object.keys(template.toJSON().Resources);
+      expect(ids).toEqual(expect.arrayContaining([
+        'Alb16C2F182', 'AlbHttpListener00C8B33E',
+        'AlbHttpListenerWebTargetGroup69202507', 'AlbHttpListenerApiTargetGroup47BD0ADD',
+        'AlbHttpListenerApiTargetRule7DCC7126',
+      ]));
+    });
+  });
+
   test('2 Fargate services with ARM64', () => {
     template.resourceCountIs('AWS::ECS::Service', 2);
     template.hasResourceProperties('AWS::ECS::TaskDefinition', {
