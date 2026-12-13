@@ -64,12 +64,17 @@ contains `origin-verify.ts`.
 - **Never deploy EdgeStack from a revision without `origin-verify.ts`**
   (`main` before `security/cf-origin-verify` is merged): the update removes
   the header from the distribution and the ALB answers 403 to everything.
-- **First rollout** — the live listener and distribution were changed by
-  hand on 2026-11-11 (default 403, `/api/*` rule at priority 10 and a
-  header-only forward rule at priority 50000). Before the first CDK deploy,
-  confirm the secret holds the same value the live distribution sends;
-  after ComputeStack succeeds (its web rule is priority 100), delete the
-  hand-made priority-50000 rule.
+- **First rollout (done 2026-12-13)** — the listener and distribution had
+  been changed by hand on 2026-11-11 (default 403, `/api/*` rule at priority
+  10 and a header-only forward rule at priority 50000). After the secret was
+  confirmed equal to the value the live distribution sent, EdgeStack and
+  ComputeStack were deployed from CDK (api rule priority 10, web rule
+  priority 100) and the hand-made priority-50000 rule was deleted. The
+  listener now has only CloudFormation-managed rules.
+- **Testing the 403** — the ALB security group admits only the CloudFront
+  origin-facing prefix list (`com.amazonaws.global.cloudfront.origin-facing`),
+  so a direct request from the dev EC2 times out instead of returning 403.
+  Check the listener rules with `aws elbv2 describe-rules` instead.
 - **Changing the value** — there is no rotation procedure yet: a new value
   reaches CloudFront and the listener at different times, so a plain
   redeploy has a window of 403s. Plan a two-value listener condition first.
