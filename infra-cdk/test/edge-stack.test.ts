@@ -138,4 +138,15 @@ describe('EdgeStack', () => {
       );
     }
   });
+  // The API sends the browser to Cognito with logout_uri=https://<domain>/ (trailing
+  // slash, exact match). That URL was only on the live client by hand — keep it in code.
+  test('app client registers both logout URLs', () => {
+    template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+      LogoutURLs: [
+        'https://mfg-ontology.whchoi.net/',
+        'https://mfg-ontology.whchoi.net/api/auth/logout',
+      ],
+      CallbackURLs: ['https://mfg-ontology.whchoi.net/api/auth/callback'],
+    });
+  });
 });

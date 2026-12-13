@@ -13,8 +13,8 @@ describe('ComputeStack', () => {
     const network = new NetworkStack(app, 'TestNetwork', {
       env, projectName: 'ontology-mfg', envName: 'dev',
       retailVpcExportName: 'ontology-retail-dev-vpc-id',
-      privateSubnetIds: ['subnet-priv1', 'subnet-priv2', 'subnet-priv3'],
-      publicSubnetIds:  ['subnet-pub1',  'subnet-pub2',  'subnet-pub3'],
+      privateSubnetIds: ['subnet-0a00000000000001a', 'subnet-0a00000000000002a', 'subnet-0a00000000000003a'],
+      publicSubnetIds:  ['subnet-0b00000000000001b',  'subnet-0b00000000000002b',  'subnet-0b00000000000003b'],
     });
     const compute = new ComputeStack(app, 'TestCompute', {
       env, projectName: 'ontology-mfg', envName: 'dev',

@@ -90,7 +90,14 @@ export class EdgeStack extends Stack {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
         callbackUrls: [`https://${props.domainName}/api/auth/callback`],
-        logoutUrls:   [`https://${props.domainName}/api/auth/logout`],
+        // `/` is where the API's logout sends the browser back (`logout_uri` in
+        // api/routers/auth.py, trailing slash included — Cognito matches exactly). It had
+        // only been added to the live client by hand, so any update of this resource
+        // would have removed it and broken logout.
+        logoutUrls: [
+          `https://${props.domainName}/`,
+          `https://${props.domainName}/api/auth/logout`,
+        ],
       },
     });
     new cognito.UserPoolDomain(this, 'UserPoolDomain', {

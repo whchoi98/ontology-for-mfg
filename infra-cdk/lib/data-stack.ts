@@ -123,8 +123,8 @@ export class DataStack extends Stack {
       description: 'mfg hybrid Nori BM25 KNN Telemetry timeseries',
     });
     // Ensure policies are created before the collection.
-    osCollection.addDependency(osEncPolicy);
-    osCollection.addDependency(osNetPolicy);
+    osCollection.addResourceDependency(osEncPolicy);
+    osCollection.addResourceDependency(osNetPolicy);
     this.osCollectionEndpoint = osCollection.attrCollectionEndpoint;
 
     Tags.of(this).add('Project', projectName);
