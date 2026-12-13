@@ -1,7 +1,7 @@
 """Label graphify communities with intuitive Korean+English names via Bedrock.
 
 Reads `graphify-out/graph.json`, groups nodes by community, asks Claude Haiku
-4.5 (CRIP profile) to name each community, and patches three artefacts in
+5.5 (global inference profile) to name each community, and patches three artefacts in
 `web/public/codegraph/`:
 
   1. graph.json   — adds top-level `community_labels: {id: name}` (additive,
@@ -36,8 +36,12 @@ PUBLIC_GRAPH_JSON = PUBLIC_DIR / "graph.json"
 PUBLIC_GRAPH_HTML = PUBLIC_DIR / "graph.html"
 PUBLIC_REPORT_MD = PUBLIC_DIR / "GRAPH_REPORT.md"
 
-MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+MODEL_ID = "global.anthropic.claude-haiku-5-5"
 REGION = "ap-northeast-2"
+# Haiku 5.5 thinks by default and the thinking counts toward maxTokens, so the cap leaves room
+# for it; `low` effort keeps a 2-5 word label from being thought over.
+MAX_TOKENS = 1024
+EFFORT = "low"
 
 # Cap representative-node count per community to keep prompts small.
 MAX_NODES_PER_COMMUNITY = 12
@@ -86,10 +90,13 @@ def call_bedrock(client, payload: dict) -> str:
         f"관련 파일: {', '.join(payload['files']) or '(없음)'}\n\n"
         f"{PROMPT}"
     )
+    # No `temperature`: Haiku 5.5 rejects it, and label_all() would turn that error into
+    # "Community N" for every community instead of failing the run.
     resp = client.converse(
         modelId=MODEL_ID,
         messages=[{"role": "user", "content": [{"text": user_text}]}],
-        inferenceConfig={"maxTokens": 60, "temperature": 0.1},
+        inferenceConfig={"maxTokens": MAX_TOKENS},
+        additionalModelRequestFields={"output_config": {"effort": EFFORT}},
     )
     out = resp.get("output", {}).get("message", {}).get("content", [])
     text = next((b.get("text", "") for b in out if "text" in b), "").strip()
