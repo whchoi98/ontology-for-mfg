@@ -117,7 +117,9 @@ api/
   the cached keys; an unknown `kid` refetches at most once per 60 s; with
   no keys at all the middleware answers `503` + `Retry-After`
   (`JwksUnavailable`), not 401. `verify` runs in the threadpool (it can
-  block on the JWKS fetch)
+  block on the JWKS fetch). Only the download holds `_fetch_lock`: a request
+  whose `kid` is cached never waits for another thread's refresh, one whose
+  `kid` is not cached waits for the download in flight
 - **Conversation history** — `ChatRequest.history` (earlier turns, oldest
   first) → `AgentRunner.run_stream(..., history=)` → `history_messages()`
   (complete pairs only, clipped, ≤ `HISTORY_MAX_PAIRS` / `HISTORY_MAX_CHARS`,

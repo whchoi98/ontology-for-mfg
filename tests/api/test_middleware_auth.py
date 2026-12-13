@@ -1,4 +1,5 @@
 # tests/api/test_middleware_auth.py
+import threading
 import time
 from unittest.mock import patch
 
@@ -194,3 +195,74 @@ def test_unknown_kid_does_not_refetch_on_every_request(mock_get):
     for _ in range(3):
         assert client.get("/api/private").status_code == 401
     assert mock_get.call_count == 1  # inside the retry gap: no extra fetch
+
+
+@patch("api.middleware_auth.requests.get")
+def test_refresh_in_flight_does_not_block_requests_the_cache_can_serve(mock_get):
+    """The JWKS download takes up to 5 s. While one thread refreshes a stale cache, a
+    request whose key is cached must be verified at once, not queued behind the download."""
+    mock_get.return_value = jwks_response(SIGNING_KEY)
+    v = middleware_auth.verifier
+    token = id_token(SIGNING_KEY)
+    assert v.verify(token)["email"]  # warm the cache
+
+    v._fetched_at -= middleware_auth._JWKS_TTL_S + 1  # stale: the next verify refreshes
+    v._attempted_at -= middleware_auth._JWKS_TTL_S + 1
+    downloading, release = threading.Event(), threading.Event()
+
+    def slow_jwks(*_a, **_kw):
+        downloading.set()
+        assert release.wait(5), "the download was never released"
+        return jwks_response(SIGNING_KEY)
+
+    mock_get.side_effect = slow_jwks
+    refresher = threading.Thread(target=v.verify, args=(token,))
+    refresher.start()
+    try:
+        assert downloading.wait(5)
+        done = threading.Event()
+        other = threading.Thread(target=lambda: (v.verify(token), done.set()))
+        other.start()
+        # Verified from the cache while the refresh is still downloading.
+        assert done.wait(2), "a cached key waited for the JWKS download"
+        other.join(2)
+    finally:
+        release.set()
+        refresher.join(5)
+    assert mock_get.call_count == 2  # the warm-up and the one refresh — no second download
+
+
+@patch("api.middleware_auth.requests.get")
+def test_cold_start_requests_wait_for_the_fetch_in_flight(mock_get):
+    """With nothing cached, a second request must wait for the download another thread
+    started — not answer 503 because the cache is still empty."""
+    downloading, release = threading.Event(), threading.Event()
+
+    def slow_jwks(*_a, **_kw):
+        downloading.set()
+        assert release.wait(5), "the download was never released"
+        return jwks_response(SIGNING_KEY)
+
+    mock_get.side_effect = slow_jwks
+    v = middleware_auth.verifier
+    token = id_token(SIGNING_KEY)
+    results: list[object] = []
+
+    def run():
+        try:
+            results.append(v.verify(token)["email"])
+        except Exception as e:  # noqa: BLE001 — the assertion below reports it
+            results.append(e)
+
+    first = threading.Thread(target=run)
+    first.start()
+    assert downloading.wait(5)
+    second = threading.Thread(target=run)
+    second.start()
+    second.join(0.3)
+    assert second.is_alive(), "the second request did not wait for the download"
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert len(results) == 2 and all(isinstance(r, str) for r in results), results
+    assert mock_get.call_count == 1  # one download served both

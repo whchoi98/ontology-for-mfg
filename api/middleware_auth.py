@@ -46,7 +46,8 @@ class CognitoJwtVerifier:
         self._keys: dict[str, jwt.PyJWK] = {}
         self._fetched_at: float = 0.0  # last successful fetch
         self._attempted_at: float = 0.0  # last fetch attempt, successful or not
-        self._lock = threading.Lock()  # verify() runs in the threadpool
+        # Held only while the JWKS is being downloaded (verify() runs in the threadpool).
+        self._fetch_lock = threading.Lock()
 
     @property
     def issuer(self) -> str:
@@ -58,38 +59,56 @@ class CognitoJwtVerifier:
     def _fetch_keys(self) -> None:
         resp = requests.get(f"{self.issuer}/.well-known/jwks.json", timeout=5)
         resp.raise_for_status()
+        # One assignment: a reader on another thread sees the old cache or the new one.
         self._keys = {k["kid"]: jwt.PyJWK(k) for k in resp.json().get("keys", [])}
         self._fetched_at = time.time()
 
-    def _signing_key(self, kid: str | None) -> jwt.PyJWK:
-        with self._lock:
-            now = time.time()
-            # Fetch when there is nothing cached, the cache is an hour old, or the token
-            # names a key we have not seen (Cognito rotated) — but not more often than
-            # the retry gap.
-            wanted = (
-                not self._keys
-                or now - self._fetched_at >= _JWKS_TTL_S
-                or (kid is not None and kid not in self._keys)
-            )
-            gap = _JWKS_RETRY_S if self._keys else _JWKS_COLD_RETRY_S
-            if wanted and now - self._attempted_at >= gap:
-                self._attempted_at = now
-                try:
-                    self._fetch_keys()
-                except Exception as e:
-                    if not self._keys:
-                        raise JwksUnavailable(f"{type(e).__name__}: {e}") from e
-                    # Keep the cached keys: they rarely change, and a failed refresh
-                    # must not sign every user out.
-                    log.warning(
-                        "auth: JWKS refresh failed, keeping %d cached key(s): %s",
-                        len(self._keys),
-                        e,
-                    )
+    def _refresh_due(self, kid: str | None) -> bool:
+        """Fetch when there is nothing cached, the cache is an hour old, or the token names
+        a key we have not seen (Cognito rotated) — but not more often than the retry gap."""
+        now = time.time()
+        wanted = (
+            not self._keys
+            or now - self._fetched_at >= _JWKS_TTL_S
+            or (kid is not None and kid not in self._keys)
+        )
+        gap = _JWKS_RETRY_S if self._keys else _JWKS_COLD_RETRY_S
+        return wanted and now - self._attempted_at >= gap
+
+    def _refresh(self) -> None:
+        self._attempted_at = time.time()
+        try:
+            self._fetch_keys()
+        except Exception as e:
             if not self._keys:
-                raise JwksUnavailable("JWKS fetch failed moments ago; not retried yet")
-            key = self._keys.get(kid) if kid else None
+                raise JwksUnavailable(f"{type(e).__name__}: {e}") from e
+            # Keep the cached keys: they rarely change, and a failed refresh must not
+            # sign every user out.
+            log.warning(
+                "auth: JWKS refresh failed, keeping %d cached key(s): %s", len(self._keys), e
+            )
+
+    def _signing_key(self, kid: str | None) -> jwt.PyJWK:
+        if kid is not None and kid in self._keys:
+            # The cache can serve this request, so it never waits for another thread's
+            # download (up to 5 s). When a refresh is due and nobody is doing it, this
+            # request does it.
+            if self._refresh_due(kid) and self._fetch_lock.acquire(blocking=False):
+                try:
+                    if self._refresh_due(kid):
+                        self._refresh()
+                finally:
+                    self._fetch_lock.release()
+        else:
+            # Not cached (cold start, rotated key): take the lock first, so a download in
+            # flight is waited for instead of being mistaken for one that just failed.
+            with self._fetch_lock:
+                if self._refresh_due(kid):
+                    self._refresh()
+        keys = self._keys
+        if not keys:
+            raise JwksUnavailable("JWKS fetch failed moments ago; not retried yet")
+        key = keys.get(kid) if kid else None
         if key is None:
             raise jwt.InvalidTokenError("kid not in JWKS")
         return key

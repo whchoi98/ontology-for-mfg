@@ -24,6 +24,9 @@ bump; nothing here is deployed yet.
 - Auth: a failed JWKS refresh keeps the cached keys, a rotated `kid` is
   picked up (refetch at most once per 60 s), no keys at all is `503` +
   `Retry-After`, and verification no longer runs on the event loop.
+  The JWKS download no longer runs under a lock every request takes: a
+  request whose key is cached is verified while another thread refreshes;
+  one whose key is not cached waits for that download.
 - `/healthz` answers 503 with the list when a router failed to import.
 - Input bounds (→ 422) on search, spec match, substitute, insights and RFM.
 - PdM alarms use per-metric thresholds and are marked as simulated
@@ -66,7 +69,7 @@ bump; nothing here is deployed yet.
   `docs/`, `tests/` are out of the Docker build context.
 - `docs/runbooks/deploy-production.md`: origin-verify prerequisites.
 
-Tests: pytest 404 (+24), vitest 109 (+31), cdk Jest 53 (+5).
+Tests: pytest 406 (+26), vitest 109 (+31), cdk Jest 53 (+5).
 
 ## 0.7.1 — 2026-10-26 (chat progress streaming)
 

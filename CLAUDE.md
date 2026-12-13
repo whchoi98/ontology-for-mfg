@@ -248,7 +248,7 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after the 2026-12 review: pytest 404; web vitest 109; cdk Jest 53)
+  (after the 2026-12 review: pytest 406; web vitest 109; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
   suite, no AWS needed

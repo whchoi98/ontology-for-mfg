@@ -39,8 +39,12 @@ _THRESHOLDS: dict[str, float] = {
     "humidity_pct": 70.0,
 }
 _DEFAULT_THRESHOLD = 1.2
+# Each simulated reading is drawn as a ratio of its own metric's threshold, 0.67–1.33, so
+# one draw works for every unit. `_DRAW_UNIT` only scales the draw (0.8–1.6 over 1.2 keeps
+# the original sequence); it is not a threshold.
+_DRAW_LOW, _DRAW_HIGH, _DRAW_UNIT = 0.8, 1.6, 1.2
 # A reading within 4% of its threshold already alarms (WARNING); at or above it, CRITICAL.
-_WARN_RATIO = 1.15 / 1.2
+_WARN_RATIO = 1.15 / _DRAW_UNIT
 
 
 def _simulated_alerts(rows: list[dict]) -> list[dict]:
@@ -48,7 +52,7 @@ def _simulated_alerts(rows: list[dict]) -> list[dict]:
     rng = random.Random(42)
     alerts: list[dict] = []
     for r in rows[:8]:
-        ratio = rng.uniform(0.8, 1.6) / 1.2  # reading as a fraction of the threshold
+        ratio = rng.uniform(_DRAW_LOW, _DRAW_HIGH) / _DRAW_UNIT  # reading / threshold
         if ratio <= _WARN_RATIO:
             continue
         threshold = _THRESHOLDS.get(str(r.get("metric") or ""), _DEFAULT_THRESHOLD)
