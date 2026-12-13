@@ -110,9 +110,16 @@ ARM64 behind a Cognito-protected CloudFront distribution at
 
 ### Presentation / Web
 - Next.js 16 App Router + React 19 (Turbopack, standalone build, ARM64,
-  `node:24-slim`). Tailwind dark theme, Cytoscape.js for graphs,
-  react-markdown for streamed prose. API URLs via `apiUrl()`
+  `node:24-slim`). Tailwind CSS 4 with one token set (graphite ramp, one
+  accent, three status colours — `web/app/globals.css`), Cytoscape.js for
+  graphs, react-markdown for streamed prose. API URLs via `apiUrl()`
   (`web/lib/api-base.ts`).
+- Graphs (v0.8.0): `web/components/CytoscapeView.tsx` draws an instance
+  graph around its anchors with the geometry from
+  `web/lib/graph-layout.ts` (columns, stacked or outline, whichever fits
+  the canvas at the largest scale); `SchemaGraph` draws the 22 classes and
+  their registry relationships. Class metadata and graph colours come from
+  `web/lib/ontology-meta.ts`, contract-tested against the registry.
 - 12 scenario pages + 22-class object explorer (`/objects/[type]`) +
   5-area ops console (`/ops/[area]`) + code knowledge graph
   (`/codegraph`) + meta pages (schema / standards / validation).
@@ -124,8 +131,10 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   persona switcher, 5-per-persona sample queries, follow-up chips, and
   the same `/api/chat` SSE backend as `/chat`.
 - `web/components/LayoutShell.tsx` — client-side chrome dispatcher.
-  Hides Sidebar / top bar / FloatingChat on the `/manny` path; renders
-  the standard 3-zone shell elsewhere.
+  Hides Sidebar / guide button / persona switch / FloatingChat on the
+  `/manny` path; elsewhere renders the sidebar and the page, whose
+  `PageHeader` row carries the guide button and the persona switch (the
+  separate global top bar was removed in v0.8.0).
 - Shared `web/lib/pdf-export.ts` — A4 export pipeline used by chat /
   8D / insights / spec / lane; rasterizes block-wise so long documents
   stay under browser canvas limits.

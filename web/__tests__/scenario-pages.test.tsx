@@ -68,6 +68,32 @@ describe("forms keep to the API's input bounds", () => {
   });
 });
 
+describe("spec shows the fields the API sends", () => {
+  // The page used to read `score` / `standards`; the API sends `rerank_score`
+  // and `shared_standards` (synthetic) or `standards` (OpenSearch documents).
+  it("renders the rerank score and each candidate's standards", async () => {
+    h.api.specMatch.mockResolvedValue({
+      candidates: [
+        { id: "C1", name: "Alpha MCU", rerank_score: 0.912, shared_standards: ["AEC-Q100"] },
+        { id: "C2", name: "Beta MCU", rerank_score: 0.5, standards: ["JESD22"] },
+        { id: "C3", name: "Gamma MCU" },
+      ],
+      subgraph: { nodes: [], edges: [] },
+    });
+    renderWithPersona(<SpecPage />);
+    fireEvent.change(screen.getByPlaceholderText(/AEC-Q100 Grade 0/), { target: { value: "5V" } });
+    fireEvent.click(screen.getByRole("button", { name: "매칭" }));
+
+    expect(await screen.findByText(/0\.912/, {}, WAIT)).toBeTruthy();
+    expect(screen.getByText(/0\.500/)).toBeTruthy();
+    expect(screen.getByText("AEC-Q100")).toBeTruthy();
+    expect(screen.getByText("JESD22")).toBeTruthy();
+    // No score, no standards: a dash, never a made-up value.
+    const bare = screen.getByText("Gamma MCU").closest("li")!;
+    expect(within(bare).getAllByText(/—/).length).toBe(2);
+  });
+});
+
 describe("W4 — failed requests release the loading state and show an error", () => {
   it("search", async () => {
     h.api.search.mockImplementation(boom);

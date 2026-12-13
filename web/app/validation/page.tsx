@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle, XCircle, AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, CheckCircle, RefreshCw, X, XCircle } from "lucide-react";
 import { api, opsIngest, type IngestStatus } from "@/lib/api-client";
 import { apiUrl } from "@/lib/api-base";
 import { ScenarioHeader } from "@/components/ScenarioHeader";
@@ -160,52 +160,53 @@ export default function ValidationPage() {
         tech="Cypher 카운트 + API 엔드포인트 라이브 검증 → spec § 8.4 매트릭스"
       />
       <div className="flex-1 mx-auto w-full max-w-4xl px-6 py-6">
-        <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-ink-50 mb-1">검증 리포트</h1>
-            <p className="text-sm text-ink-400">
-              스펙 § 8.4 노드 수 + API 상태 라이브 검증
-              {lastRun && <span className="ml-2 text-ink-500">· 마지막 실행 {lastRun}</span>}
-            </p>
-          </div>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="px-2.5 py-1 rounded-sm border border-emerald-500/40 bg-emerald-500/10 text-emerald-200 font-mono">
-              ✓ {passes}
+        <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+          <div className="flex items-center gap-2">
+            {/* A count of zero is not a state, so it stays neutral. */}
+            <span className={passes > 0 ? "badge badge-ok" : "badge"}>
+              <Check className="w-3 h-3" strokeWidth={1.5} aria-hidden />
+              통과 {passes}
             </span>
-            <span className="px-2.5 py-1 rounded-sm border border-rose-500/40 bg-rose-500/10 text-rose-200 font-mono">
-              ✗ {fails}
+            <span className={fails > 0 ? "badge badge-bad" : "badge"}>
+              <X className="w-3 h-3" strokeWidth={1.5} aria-hidden />
+              실패 {fails}
             </span>
-            <button
-              onClick={runChecks}
-              disabled={running}
-              className="flex items-center gap-2 bg-accent-500 hover:bg-accent-400 disabled:opacity-50 text-ink-950 font-semibold px-4 py-2 rounded-md text-sm transition"
-            >
-              <RefreshCw className={`w-4 h-4 ${running ? "animate-spin" : ""}`} />
-              {running ? "실행 중…" : "다시 실행"}
-            </button>
+            {lastRun && (
+              <span className="ml-1 font-mono text-2xs text-ink-500">마지막 실행 {lastRun}</span>
+            )}
           </div>
+          <button onClick={runChecks} disabled={running} className="btn btn-secondary">
+            <RefreshCw strokeWidth={1.5} className={running ? "animate-spin" : undefined} />
+            {running ? "실행 중…" : "다시 실행"}
+          </button>
         </div>
 
-        <div className="space-y-2">
+        <ul className="card divide-y divide-ink-700">
           {checks.map((c) => (
-            <div key={c.label} className="flex items-start gap-3 bg-ink-800 border border-ink-700 rounded-lg p-4">
-              {c.status === "pass" && <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />}
-              {c.status === "fail" && <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />}
-              {c.status === "unknown" && <AlertCircle className="w-5 h-5 text-ink-500 shrink-0 mt-0.5" />}
+            <li key={c.label} className="flex items-start gap-3 px-4 py-3">
+              {/* As tall as the label's line, so the icon centres on it. */}
+              <span className="h-5 shrink-0 flex items-center">
+                {c.status === "pass" && <CheckCircle className="w-4 h-4 text-ok" strokeWidth={1.5} />}
+                {c.status === "fail" && <XCircle className="w-4 h-4 text-bad" strokeWidth={1.5} />}
+                {c.status === "unknown" && <AlertCircle className="w-4 h-4 text-ink-500" strokeWidth={1.5} />}
+              </span>
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold text-ink-100">{c.label}</div>
-                <div className="flex items-center gap-3 mt-1 text-xs flex-wrap">
-                  <span className="text-ink-400">기대: <span className="text-ink-200">{c.expected}</span></span>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <span className="text-sm font-medium text-ink-100">{c.label}</span>
+                  {c.note && <span className="text-xs text-ink-500">{c.note}</span>}
+                </div>
+                <div className="flex items-center gap-4 mt-1 text-xs text-ink-400 flex-wrap">
+                  <span>기대 <span className="font-mono text-ink-100">{c.expected}</span></span>
                   {c.actual !== undefined && (
-                    <span className="text-ink-400">
-                      실제:{" "}
+                    <span>
+                      실제{" "}
                       <span
                         className={
                           c.status === "pass"
-                            ? "text-emerald-300"
+                            ? "font-mono text-ok"
                             : c.status === "fail"
-                              ? "text-red-300"
-                              : "text-ink-500"
+                              ? "font-mono text-bad"
+                              : "font-mono text-ink-500"
                         }
                       >
                         {c.actual}
@@ -213,11 +214,10 @@ export default function ValidationPage() {
                     </span>
                   )}
                 </div>
-                {c.note && <div className="text-[10px] text-ink-500 mt-1">{c.note}</div>}
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
     </div>
   );

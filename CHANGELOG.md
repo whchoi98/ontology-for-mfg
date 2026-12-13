@@ -1,13 +1,122 @@
 # CHANGELOG.md
 
-## Unreleased — 2026-12-13 (maintenance review)
+## Unreleased — 2026-12-13 (global inference profiles)
 
-A review pass over the API, the web app, the CDK stacks and CI. No version
-bump. Rolled out on 2026-12-13 (api `aa5b8c83ff21`, web `9b6dbbc3b678`, Edge /
-Compute / Observability stacks); the changes under "Models" touch dev-side
-scripts only and need no deploy.
+Model ids and request shapes of the two dev-side Bedrock callers. Not part
+of v0.8.0; nothing here runs in the deployed services, so it needs no
+deploy.
 
-### CI was failing on two jobs
+### Models
+- Every Claude model id the code uses is a `global.*` cross-region inference
+  profile. `scripts/label_communities.py` moves from Haiku 4.5 to
+  `global.anthropic.claude-haiku-5-5`; `data/synthetic/_bedrock.py` defaults
+  to `global.anthropic.claude-sonnet-5-5` (was the bare Sonnet 4.6 id) and to
+  the global Haiku 4.5 profile — the `api/config.py` fallbacks, now compared
+  by a test. The chat agent was already on Sonnet 5.5 global; the API's Haiku
+  tier (8D writer, follow-ups) stays on Haiku 4.5 global.
+- Request shapes follow the models (each rejection measured against Bedrock):
+  the labeller drops `temperature`, sends effort `low` and `maxTokens` 1024
+  (thinking counts toward it); `call_with_tool` drops `temperature` and the
+  forced `tool_choice`, asks for the tool in the system prompt, and sends
+  `effort` only on request (Haiku 4.5 rejects it). With the id alone changed
+  the labeller would have ended normally with 188 `Community N` labels.
+- Live check: 188 / 188 communities labelled in 13.8 s with no fallback;
+  `call_with_tool` returns items on Sonnet 5.5 and on Haiku 4.5. The shipped
+  `web/public/codegraph/*` labels were not regenerated.
+
+Tests: pytest 428 (+9 since 0.8.0).
+
+## 0.8.0 — 2026-12-13 (UI redesign · readable graphs · maintenance review)
+
+Two passes since 0.7.1. The web UI is rebuilt on one set of tokens and the
+graphs are laid out so they can be read; that pass follows the "unslop"
+method by Damir Sokolovsky (@heydamir, CC BY 4.0). Before it, a review of
+the API, the web app, the CDK stacks and CI (PR #1), listed under
+"Review" below.
+The review was rolled out on 2026-12-13 before the version bump (api
+`aa5b8c83ff21`, web `9b6dbbc3b678`, Edge / Compute / Observability stacks).
+
+### Design system
+- `app/globals.css`: one graphite ramp (`ink-*`), one accent (selection,
+  links, focus ring — never a surface or a button fill), three status
+  colours, radius by role, one easing; component classes `btn`, `field`,
+  `card`, `label`, `tag`, `badge`, `chip`, `notice`. IBM Plex Sans KR and
+  IBM Plex Mono via `next/font`.
+- Removed across all pages: Tailwind palette hues per persona / scenario,
+  gradients, glows, coloured shadows, emoji, uppercase tracked labels,
+  italic, bold headings, `transition-all`, hover scaling, the pulsing
+  "live" dot on things that are not live.
+- `PageHeader`: one 56px header row per page; the guide button and the
+  persona switch float over its right end (the separate global top bar is
+  gone). In-page duplicate titles removed.
+- The part tag (`part-tag`, a mono chip with a punched hole) marks entity
+  ids and standard codes, and nothing else.
+
+### Graphs
+- Colour and shape of a node are its domain (5 domains) from
+  `lib/ontology-meta.ts`; the palette is validated for colour-vision
+  deficiency and never carries the class alone (labels always on, legend
+  with counts, shape separates magenta / aqua).
+- Instance graphs are no longer drawn on a ring. `lib/graph-layout.ts`
+  puts the object in the middle, what points at it on the left and what it
+  points at on the right, one hop per layer; a long layer wraps (its far
+  lines are reached by right-angled edges, so no edge crosses a node). In a
+  narrow pane a tree becomes an indented list (price) and any other graph
+  gets its labels under the nodes (substitute). Labels render at 10–14px
+  instead of ~6px. The layout follows the canvas size until the user moves
+  the view.
+- Legend is a strip under the canvas (it used to cover nodes, and sat
+  outside the canvas on `/search` and `/spec`); picking an entry fades the
+  rest. Hover / tap emphasises a node's neighbourhood and names its
+  relationships level, next to their outer ends; the emphasis clears when
+  the pointer leaves the canvas. Zoom and fit buttons sit with the legend
+  under the canvas, so nothing covers the drawing. An empty state, a
+  readable message when cytoscape throws.
+- `SchemaGraph`: the 22 classes and the registry's 34 class-level
+  relationships as a graph on the home page and `/schema` (with a class
+  panel and a filterable class register).
+- `/objects/[type]`: list, graph and inspector as three panes that fill the
+  viewport; the inspector lists connected objects by class.
+- `/search` and `/spec`: the graph stays in view while the list scrolls;
+  `/search` roots the graph at the hits.
+- `/codegraph`: the stats row never rendered (it read counts from
+  `manifest.json`, which has none) — now read from `graph.json`.
+
+### Pages
+- Home: scenario register + ontology graph + classes by domain, with the
+  real counts (10,844 nodes / 31,119 relationships; the old tiles were
+  hard-coded and wrong).
+- `/price`, `/substitute`: three panes that scroll on their own instead of
+  one page growing with the part list.
+- `KpiStrip`: one column per figure (four KPIs left an empty fifth); a long
+  value takes two columns instead of wrapping.
+- Chat / Manny, 8D, RFM, ESG, PdM, insights, compliance, lane, standards,
+  validation, ops, guided tour: same tokens; tables as hairline rows.
+
+### Fixes found on the way
+- `/spec` showed "-" for every score and standard: the page read `score` /
+  `standards`, the API sends `rerank_score` and `shared_standards` (or
+  `standards` from OpenSearch). The API's spec subgraph also linked no
+  standards for real OpenSearch candidates.
+- `/validation` always reported `/api/healthz` as failed: the API only had
+  `/healthz`, which CloudFront does not route. `/api/healthz` now answers
+  the same status (behind auth).
+- `/lane`: the "PLAIN" regulation chip matched no lane.
+- `/ops/eval`: the text said p95, the figure is the average.
+- Guided tour: two steps described controls that do not exist.
+- No tab icon: every page asked for `/favicon.ico` and got a 404.
+  `app/icon.svg` is the sidebar mark.
+
+### Tests added with the redesign
+- `tests/integration/test_web_ontology_meta.py` ties `ontology-meta.ts`
+  (labels, domains, node counts, relationships) to the registry and the
+  generated dataset.
+- vitest: `graph-layout` (placement, wrapping and its corridor, stacked,
+  outline and columns by fit, no overlap), `cytoscape-view` (legend, focus,
+  fit, detail card, empty state), spec fields. pytest: spec subgraph
+  standards, `/api/healthz`.
+
+### Review — CI was failing on two jobs
 - web `npm audit --omit=dev --audit-level=high` (dompurify high, next
   moderate) → Next 16.5.1, Tailwind 4.3.5 and patch bumps; audit now 0.
 - cdk `npm audit --audit-level=high` (cross-spawn critical) → aws-cdk-lib
@@ -15,7 +124,7 @@ scripts only and need no deploy.
 - Workflow: `permissions: contents: read`, checkout / setup-python /
   setup-node v7, `npm run lint` added to the web job.
 
-### API
+### Review — API
 - `/api/chat`: `persona` is validated (it is formatted into the system
   prompt), `msg` ≤ 4,000 chars; follow-up questions only after `end_turn`;
   the stream generator closes cleanly when the client disconnects.
@@ -42,7 +151,7 @@ scripts only and need no deploy.
   `Dataset.update` in `tests/ontology/test_upload.py`), httpx 0.29,
   opensearch-py 3.
 
-### Web
+### Review — web
 - 「중단」 on `/chat`, Manny and `/eight-d`: cancels the stream, keeps what
   arrived, marks the turn as stopped (never replayed as context).
 - `/pdm` and `/esg` read the fields the API returns — they rendered "-" for
@@ -66,7 +175,7 @@ scripts only and need no deploy.
   contract-tested) and `/spec` does not submit an empty requirement, so the
   new input bounds no longer surface as a raw 422.
 
-### Infra and scripts
+### Review — infra and scripts
 - Observability: task-count alarms read `ECS/ContainerInsights` (the web
   alarm had no data in `AWS/ECS`), new API task-count alarm, guardrail-block
   metric from a log metric filter.
@@ -78,25 +187,7 @@ scripts only and need no deploy.
   `docs/`, `tests/` are out of the Docker build context.
 - `docs/runbooks/deploy-production.md`: origin-verify prerequisites.
 
-### Models
-- Every Claude model id the code uses is a `global.*` cross-region inference
-  profile. `scripts/label_communities.py` moves from Haiku 4.5 to
-  `global.anthropic.claude-haiku-5-5`; `data/synthetic/_bedrock.py` defaults
-  to `global.anthropic.claude-sonnet-5-5` (was the bare Sonnet 4.6 id) and to
-  the global Haiku 4.5 profile — the `api/config.py` fallbacks, now compared
-  by a test. The chat agent was already on Sonnet 5.5 global; the API's Haiku
-  tier (8D writer, follow-ups) stays on Haiku 4.5 global.
-- Request shapes follow the models (each rejection measured against Bedrock):
-  the labeller drops `temperature`, sends effort `low` and `maxTokens` 1024
-  (thinking counts toward it); `call_with_tool` drops `temperature` and the
-  forced `tool_choice`, asks for the tool in the system prompt, and sends
-  `effort` only on request (Haiku 4.5 rejects it). With the id alone changed
-  the labeller would have ended normally with 188 `Community N` labels.
-- Live check: 188 / 188 communities labelled in 13.8 s with no fallback;
-  `call_with_tool` returns items on Sonnet 5.5 and on Haiku 4.5. The shipped
-  `web/public/codegraph/*` labels were not regenerated.
-
-Tests: pytest 420 (+40), vitest 117 (+39), cdk Jest 53 (+5).
+Tests since 0.7.1: pytest 419 (+39), vitest 135 (+57), cdk Jest 53 (+5).
 
 ## 0.7.1 — 2026-10-26 (chat progress streaming)
 

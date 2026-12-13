@@ -1,29 +1,146 @@
 // web/components/CytoscapeView.tsx
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import cytoscape, { ElementsDefinition, NodeSingular } from "cytoscape";
-import { X } from "lucide-react";
+import { Maximize, Minus, Plus, X } from "lucide-react";
 import type { CytoscapeGraph } from "@/lib/types";
+import { CLASSES, DOMAINS, classMeta, domainOf } from "@/lib/ontology-meta";
+import {
+  BUS_STUB, MAX_SCALE, OUTLINE_LABEL, OUTLINE_STUB, layoutNeighbourhood, textWidth,
+  type LayoutEdge, type LayoutNode,
+} from "@/lib/graph-layout";
+import { DomainGlyph } from "./DomainGlyph";
 
 interface Props {
   graph: CytoscapeGraph;
-  /** Node IDs to highlight as the user-selected/anchor node (orange ring + size boost). */
+  /** Node IDs to mark as the anchor (the object the graph is about): larger,
+   *  with a light ring, and the middle of the layout. */
   anchorIds?: readonly string[];
   onNodeTap?: (nodeId: string, nodeLabel: string) => void;
   height?: number | string;
+  /** Show the built-in detail card for a tapped node. Turn off where the page
+   *  has its own inspector (objects/[type], schema). */
+  detail?: boolean;
+  /** What a tap does on this page, when it isn't the built-in detail card. */
+  hint?: string;
+  /** Legend rows: one per class in the graph (default), or one per domain —
+   *  for a graph where every node is a class of its own (the schema). */
+  legendBy?: "class" | "domain";
 }
 
 // Module-level default — a `= []` default would be a new array every render.
 const NO_ANCHORS: readonly string[] = [];
 
-export function CytoscapeView({ graph, anchorIds = NO_ANCHORS, onNodeTap, height = 480 }: Props) {
+// Canvas colours. Cytoscape draws to a canvas, so these are the token values
+// (globals.css) spelled out: ink-975 surface, ink-600 hairline, ink-400 /
+// ink-100 text.
+const SURFACE = "#0f0f10";
+const EDGE = "#3a3a3e";
+const EDGE_ACTIVE = "#a1a1a6";
+const TEXT = "#a1a1a6";
+const TEXT_STRONG = "#ededed";
+
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2.5;
+/** Room kept free around the drawing; the zoom buttons sit on the left. */
+const PAD = { top: 20, right: 24, bottom: 20, left: 24 };
+const NODE_HALF = 11; // half a node as drawn (22px)
+const ROOT_HALF = 16; // half an anchor (32px)
+const NOTE_GAP = 10; // outline: between the name of a node and the relationship named after it
+const NOTE_CHAR = 6.4; // rough width of a character of a relationship name (10px)
+
+/** Nodes an API adds for something that is not an ontology class. */
+const VIRTUAL_LABELS: Record<string, string> = { Spec: "요구사항" };
+
+/** Keys this component adds to node data; never shown as properties. */
+const INTERNAL_KEYS = new Set(["id", "label", "name_ko", "_color", "_shape", "_domain", "_ring"]);
+
+type NodeData = Record<string, unknown>;
+
+/** Dedupe nodes, name them, tag each with its domain colour and shape, and
+ *  drop edges whose endpoints are missing. Cytoscape throws synchronously on
+ *  duplicate ids and dangling edges (it surfaced as the Next.js "Application
+ *  error" overlay), so nothing reaches it unchecked. */
+function prepare(graph: CytoscapeGraph): { nodes: { data: NodeData }[]; edges: { data: NodeData }[] } {
+  const seenNodeIds = new Set<string>();
+  const nodes: { data: NodeData }[] = [];
+  for (const n of graph.nodes ?? []) {
+    const d = (n.data ?? {}) as NodeData;
+    const id = String(d.id ?? "");
+    if (!id || seenNodeIds.has(id)) continue;
+    seenNodeIds.add(id);
+    const label = typeof d.label === "string" ? d.label : "";
+    const fallbackName =
+      (d.name_ko as string) ||
+      (d.name as string) ||
+      (d.title as string) ||
+      (id.length > 8 ? `${label} ${id.slice(-8)}` : id);
+    const domain = domainOf(label);
+    nodes.push({ data: { ...d, name_ko: fallbackName, _color: domain.color, _shape: domain.shape, _domain: domain.id } });
+  }
+
+  // Same-domain, same-class nodes sit next to each other on a ring.
+  const order = new Map(CLASSES.map((c, i) => [c.label, i]));
+  nodes.sort((a, b) => {
+    const ia = order.get(String(a.data.label ?? "")) ?? CLASSES.length;
+    const ib = order.get(String(b.data.label ?? "")) ?? CLASSES.length;
+    return ia - ib || String(a.data.name_ko).localeCompare(String(b.data.name_ko), "ko");
+  });
+
+  const seenEdgeIds = new Set<string>();
+  const edges: { data: NodeData }[] = [];
+  for (const e of graph.edges ?? []) {
+    const d = (e.data ?? {}) as NodeData;
+    const eid = String(d.id ?? "");
+    const src = String(d.source ?? "");
+    const tgt = String(d.target ?? "");
+    if (!src || !tgt || !seenNodeIds.has(src) || !seenNodeIds.has(tgt)) continue;
+    if (eid && seenEdgeIds.has(eid)) continue;
+    if (eid) seenEdgeIds.add(eid);
+    edges.push({ data: d });
+  }
+  return { nodes, edges };
+}
+
+/** Fit the drawing (labels included) into the canvas minus `PAD`, never
+ *  larger than `MAX_SCALE` — a three-node graph should not fill the canvas.
+ *  `room` keeps that much of the right of the drawing free, for text that is
+ *  only drawn on hover. */
+function fitInto(cy: cytoscape.Core, room = 0) {
+  const box = cy.elements().boundingBox();
+  const width = cy.width() - PAD.left - PAD.right;
+  const height = cy.height() - PAD.top - PAD.bottom;
+  if (!(box.w > 0) || !(box.h > 0) || width <= 0 || height <= 0) return;
+  const w = box.w + room;
+  const zoom = Math.max(MIN_ZOOM, Math.min(width / w, height / box.h, MAX_SCALE));
+  cy.viewport({
+    zoom,
+    pan: {
+      x: PAD.left + (width - w * zoom) / 2 - box.x1 * zoom,
+      y: PAD.top + (height - box.h * zoom) / 2 - box.y1 * zoom,
+    },
+  });
+}
+
+function formatValue(v: unknown): string {
+  if (v == null || v === "") return "—";
+  if (Array.isArray(v)) return v.join(", ");
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+export function CytoscapeView({
+  graph, anchorIds = NO_ANCHORS, onNodeTap, height = 480, detail = true, hint, legendBy = "class",
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
   // Content-based dep: call sites pass inline `anchorIds={[id]}` arrays whose
   // identity changes on every render. Keying on the joined ids keeps the
   // cytoscape instance (zoom / pan / drag state) alive across re-renders.
   const anchorKey = anchorIds.join("\u0000");
-  const [selected, setSelected] = useState<{ id: string; data: Record<string, unknown> } | null>(null);
+  const [selected, setSelected] = useState<{ id: string; data: NodeData } | null>(null);
+  // The legend row in focus: a class label, or a domain id with legendBy="domain".
+  const [focusLabel, setFocusLabel] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
 
   // Stable ref for the tap callback so the cytoscape effect doesn't reinitialize
@@ -31,125 +148,330 @@ export function CytoscapeView({ graph, anchorIds = NO_ANCHORS, onNodeTap, height
   const onNodeTapRef = useRef(onNodeTap);
   onNodeTapRef.current = onNodeTap;
 
+  // What is emphasised right now: a hovered node wins over the tapped one,
+  // which wins over a class picked in the legend.
+  const hoverRef = useRef<string | null>(null);
+  const pinnedRef = useRef<string | null>(null);
+  const focusLabelRef = useRef<string | null>(null);
+  const focusKey = legendBy === "domain" ? "_domain" : "label";
+  const focusKeyRef = useRef(focusKey);
+
+  // What `arrange` lays out: the data of the graph on screen, its roots, and
+  // whether the user has moved the view since the last automatic fit.
+  const sceneRef = useRef<{ rings: boolean; nodes: LayoutNode[]; edges: LayoutEdge[] }>({
+    rings: false, nodes: [], edges: [],
+  });
+  const rootsRef = useRef<string[]>([]);
+  const touchedRef = useRef(false);
+
+  const prepared = useMemo(() => prepare(graph), [graph]);
+
+  // Legend rows: the classes (or domains) present in this graph, in domain order.
+  const legend = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const n of prepared.nodes) {
+      const key = String(n.data[focusKey] ?? "");
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    if (focusKey === "_domain") {
+      return DOMAINS.filter((d) => counts.has(d.id)).map((d) => ({
+        label: d.id, ko: d.ko, count: counts.get(d.id) ?? 0, domain: d, title: `${d.ko} 클래스`,
+      }));
+    }
+    const known = CLASSES.filter((c) => counts.has(c.label)).map((c) => {
+      const domain = domainOf(c.label);
+      return { label: c.label, ko: c.ko, count: counts.get(c.label) ?? 0, domain, title: `${c.ko} (${c.label}), ${domain.ko}` };
+    });
+    const unknown = [...counts.keys()]
+      .filter((label) => !classMeta(label))
+      .map((label) => {
+        const ko = VIRTUAL_LABELS[label] ?? (label || "기타");
+        return { label, ko, count: counts.get(label) ?? 0, domain: domainOf(label), title: ko };
+      });
+    return [...known, ...unknown];
+  }, [prepared, focusKey]);
+
+  /** Fade everything outside the current emphasis and name the edges inside it. */
+  const applyEmphasis = useCallback(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.batch(() => {
+      cy.elements().removeClass("faded active");
+      const nodeId = hoverRef.current ?? pinnedRef.current;
+      let keep: cytoscape.CollectionReturnValue | null = null;
+      if (nodeId) {
+        const node = cy.getElementById(nodeId);
+        if (node.length) keep = node.closedNeighborhood();
+      } else if (focusLabelRef.current != null) {
+        const wanted = focusLabelRef.current;
+        const nodes = cy.nodes().filter((n) => n.data(focusKeyRef.current) === wanted || n.hasClass("anchor"));
+        keep = nodes.union(nodes.edgesWith(nodes));
+      }
+      if (!keep) return;
+      cy.elements().not(keep).addClass("faded");
+      keep.edges().addClass("active");
+    });
+  }, []);
+
+  /** Place the nodes for the canvas as it is now, point the labels away from
+   *  the edges, and fit. A graph whose nodes carry `_ring` keeps the rings the
+   *  concentric layout gave it; any other graph is laid out around its roots
+   *  (lib/graph-layout.ts). */
+  const arrange = useCallback(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.resize();
+    const scene = sceneRef.current;
+    let room = 0;
+    cy.batch(() => {
+      cy.nodes().removeClass("label-right label-left label-top cell row");
+      cy.edges().removeClass("near-source near-target bus tree at-root go-right go-left side-right side-left");
+      if (scene.rings) {
+        // Labels fan outwards instead of piling up under their nodes.
+        const box = cy.elements().boundingBox();
+        const cx = (box.x1 + box.x2) / 2;
+        const cyy = (box.y1 + box.y2) / 2;
+        cy.nodes().forEach((node) => {
+          const p = node.position();
+          const dx = p.x - cx;
+          const dy = p.y - cyy;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 1) return; // the centre node keeps its label underneath
+          if (Math.abs(dx) / dist > 0.35) node.addClass(dx > 0 ? "label-right" : "label-left");
+          else if (dy < 0) node.addClass("label-top");
+        });
+        return;
+      }
+      const plan = layoutNeighbourhood(scene.nodes, scene.edges, rootsRef.current, {
+        width: cy.width() - PAD.left - PAD.right,
+        height: cy.height() - PAD.top - PAD.bottom,
+      });
+      cy.nodes().forEach((node) => {
+        const id = node.id();
+        const at = plan.positions.get(id);
+        if (at) node.position(at);
+        const side = plan.labels.get(id);
+        if (side && side !== "bottom") node.addClass(`label-${side}`);
+        if (plan.direction === "stacked") node.addClass("cell");
+        if (plan.direction === "outline") node.addClass("row");
+      });
+      // Stacked layers are close together: the name of a relationship stays
+      // at the middle of its edge.
+      if (plan.direction === "stacked") return;
+      // Outline: the widest name at each depth, so the relationships named
+      // after the names line up in a column.
+      const widest = new Map<number, number>();
+      if (plan.direction === "outline") {
+        cy.nodes().forEach((node) => {
+          const depth = Math.abs(plan.levels.get(node.id()) ?? 0);
+          const width = textWidth(String(node.data("name_ko") ?? node.id()));
+          widest.set(depth, Math.max(widest.get(depth) ?? 0, width));
+        });
+      }
+      cy.edges().forEach((edge) => {
+        const source = edge.source().id();
+        const target = edge.target().id();
+        const from = Math.abs(plan.levels.get(source) ?? 0);
+        const to = Math.abs(plan.levels.get(target) ?? 0);
+        if (from === to) return;
+        // A relationship is named next to its outer end, where the edges are
+        // furthest apart — at the middle they all meet near the root.
+        const outward = to > from;
+        edge.addClass(outward ? "near-target" : "near-source");
+        const outer = outward ? target : source;
+        if (plan.direction === "outline") {
+          // An indented list: out of the parent sideways, down, and into the
+          // row of the child. The name of the relationship follows the name
+          // of the child, so it needs to know where that name ends.
+          const name = String(edge.data("type") ?? "");
+          const label = widest.get(Math.max(from, to)) ?? 0;
+          edge.data("_note", NODE_HALF + OUTLINE_LABEL + label + NOTE_GAP + name.length * NOTE_CHAR / 2);
+          room = Math.max(room, NOTE_GAP + name.length * NOTE_CHAR);
+          edge.addClass(cy.getElementById(outward ? source : target).hasClass("anchor") ? "tree at-root" : "tree");
+          return;
+        }
+        if (!plan.bussed.has(outer)) return;
+        // Behind another line of its layer: the edge runs at right angles
+        // through the corridor the layout left free, not through that line.
+        const right = (plan.positions.get(outer)?.x ?? 0) > 0;
+        edge.addClass(["bus", right ? "side-right" : "side-left", outward === right ? "go-right" : "go-left"].join(" "));
+      });
+    });
+    fitInto(cy, room);
+    touchedRef.current = false;
+  }, []);
+
   useEffect(() => {
     if (!ref.current) return;
     setRenderError(null);
-
-    // Preprocess nodes — ensure every node has `name_ko` populated for the label,
-    // and dedupe by id so cytoscape doesn't throw on duplicates from upstream.
-    const seenNodeIds = new Set<string>();
-    const enrichedNodes: { data: Record<string, unknown> }[] = [];
-    for (const n of graph.nodes ?? []) {
-      const d = (n.data ?? {}) as Record<string, unknown>;
-      const id = String(d.id ?? "");
-      if (!id || seenNodeIds.has(id)) continue;
-      seenNodeIds.add(id);
-      const fallbackName =
-        (d.name_ko as string) ||
-        (d.name as string) ||
-        (d.title as string) ||
-        (id.length > 8 ? `${(d.label as string) || ""} ${id.slice(-8)}` : id);
-      enrichedNodes.push({ data: { ...d, name_ko: fallbackName } });
-    }
-
-    // Drop edges whose source or target isn't in the node set — Cytoscape throws
-    // synchronously on dangling refs, which manifested as the Next.js
-    // "Application error: a client-side exception" overlay.
-    const seenEdgeIds = new Set<string>();
-    const validEdges: { data: Record<string, unknown> }[] = [];
-    for (const e of graph.edges ?? []) {
-      const d = (e.data ?? {}) as Record<string, unknown>;
-      const eid = String(d.id ?? "");
-      const src = String(d.source ?? "");
-      const tgt = String(d.target ?? "");
-      if (!src || !tgt || !seenNodeIds.has(src) || !seenNodeIds.has(tgt)) continue;
-      if (eid && seenEdgeIds.has(eid)) continue;
-      if (eid) seenEdgeIds.add(eid);
-      validEdges.push({ data: d });
-    }
+    setSelected(null);
+    setFocusLabel(null);
+    hoverRef.current = null;
+    pinnedRef.current = null;
+    focusLabelRef.current = null;
 
     const elements: ElementsDefinition = {
-      nodes: enrichedNodes as ElementsDefinition["nodes"],
-      edges: validEdges as ElementsDefinition["edges"],
+      nodes: prepared.nodes as ElementsDefinition["nodes"],
+      edges: prepared.edges as ElementsDefinition["edges"],
     };
+    const presetRings = prepared.nodes.length > 0 && prepared.nodes.every((n) => typeof n.data._ring === "number");
+    sceneRef.current = {
+      rings: presetRings,
+      nodes: prepared.nodes.map((n) => ({
+        id: String(n.data.id), group: String(n.data.label ?? ""), label: String(n.data.name_ko ?? ""),
+      })),
+      edges: prepared.edges.map((e) => [String(e.data.source), String(e.data.target)] as const),
+    };
+    // The canvas can't use a CSS variable, so hand it the resolved families.
+    const fontFamily = getComputedStyle(ref.current).fontFamily || "system-ui, sans-serif";
 
     let cy: cytoscape.Core;
     try {
       cy = cytoscape({
-      container: ref.current,
-      elements,
-      style: [
-        {
-          selector: "node",
-          style: {
-            "background-color": "#3b82f6",
-            label: "data(name_ko)",
-            "font-size": "11px",
-            "text-wrap": "wrap",
-            "text-max-width": "100",
-            color: "#e2e8f0",
-            "text-valign": "bottom",
-            "text-margin-y": 4,
-            width: 36,
-            height: 36,
-            "border-width": 2,
-            "border-color": "#1e293b",
+        container: ref.current,
+        elements,
+        minZoom: MIN_ZOOM,
+        maxZoom: MAX_ZOOM,
+        style: [
+          {
+            selector: "node",
+            style: {
+              "background-color": "data(_color)",
+              // The cast: cytoscape's typings want a literal shape, the value is a mapper.
+              shape: "data(_shape)" as cytoscape.Css.NodeShape,
+              width: 22,
+              height: 22,
+              // A surface-coloured ring keeps touching marks apart.
+              "border-width": 2,
+              "border-color": SURFACE,
+              label: "data(name_ko)",
+              "font-family": fontFamily,
+              "font-size": "12px",
+              color: TEXT,
+              "text-wrap": "ellipsis",
+              "text-max-width": "132px",
+              "text-valign": "bottom",
+              "text-halign": "center",
+              "text-margin-y": 4,
+              // Labels sit on a patch of the surface so an edge never strikes through them.
+              "text-background-color": SURFACE,
+              "text-background-opacity": 0.85,
+              "text-background-padding": "2px",
+              "text-background-shape": "roundrectangle",
+              "transition-property": "opacity",
+              "transition-duration": 150,
+            },
           },
-        },
-        {
-          selector: "edge",
-          style: {
-            label: "data(type)",
-            "font-size": "8px",
-            color: "#64748b",
-            width: 1,
-            "line-color": "#475569",
-            "target-arrow-color": "#475569",
-            "target-arrow-shape": "triangle",
-            "curve-style": "bezier",
-            "text-rotation": "autorotate",
+          // Labels point away from the edges (classes set by `arrange`).
+          { selector: "node.label-right", style: { "text-halign": "right", "text-valign": "center", "text-margin-x": 6, "text-margin-y": 0 } },
+          { selector: "node.label-left", style: { "text-halign": "left", "text-valign": "center", "text-margin-x": -6, "text-margin-y": 0 } },
+          { selector: "node.label-top", style: { "text-valign": "top", "text-margin-y": -4 } },
+          // Stacked layers: a label has the width of its cell and may take two lines.
+          {
+            selector: "node.cell",
+            style: {
+              "text-wrap": "wrap",
+              "text-max-width": "104px",
+              "text-overflow-wrap": "anywhere",
+            } as cytoscape.Css.Node,
           },
-        },
-        // Per-label color coding (BOM hierarchy + Supply + Standards + Quality + ESG)
-        { selector: 'node[label = "Product"]',          style: { "background-color": "#60a5fa", shape: "round-rectangle" } },
-        { selector: 'node[label = "Module"]',           style: { "background-color": "#34d399", shape: "round-rectangle" } },
-        { selector: 'node[label = "Component"]',        style: { "background-color": "#fbbf24", shape: "ellipse" } },
-        { selector: 'node[label = "RawMaterial"]',      style: { "background-color": "#a78bfa", shape: "ellipse" } },
-        { selector: 'node[label = "Manufacturer"]',     style: { "background-color": "#f472b6", shape: "hexagon" } },
-        { selector: 'node[label = "Supplier"]',         style: { "background-color": "#fb923c", shape: "diamond" } },
-        { selector: 'node[label = "SubSupplier"]',      style: { "background-color": "#94a3b8", shape: "diamond" } },
-        { selector: 'node[label = "CustomerAccount"]',  style: { "background-color": "#22d3ee", shape: "rectangle" } },
-        { selector: 'node[label = "Plant"]',            style: { "background-color": "#0ea5e9", shape: "rectangle" } },
-        { selector: 'node[label = "Region"]',           style: { "background-color": "#38bdf8", shape: "round-rectangle" } },
-        { selector: 'node[label = "TradeLane"]',        style: { "background-color": "#14b8a6", shape: "octagon" } },
-        { selector: 'node[label = "Standard"]',         style: { "background-color": "#facc15", shape: "tag" } },
-        { selector: 'node[label = "Certification"]',    style: { "background-color": "#84cc16", shape: "tag" } },
-        { selector: 'node[label = "Regulation"]',       style: { "background-color": "#f87171", shape: "pentagon" } },
-        { selector: 'node[label = "Substance"]',        style: { "background-color": "#c084fc", shape: "ellipse" } },
-        { selector: 'node[label = "QualityIncident"]',  style: { "background-color": "#fca5a5", shape: "diamond" } },
-        { selector: 'node[label = "EightDReport"]',     style: { "background-color": "#fdba74", shape: "round-rectangle" } },
-        { selector: 'node[label = "RootCause"]',        style: { "background-color": "#d9f99d", shape: "triangle" } },
-        { selector: 'node[label = "Telemetry"]',        style: { "background-color": "#6ee7b7", shape: "ellipse" } },
-        { selector: 'node[label = "MaintenanceEvent"]', style: { "background-color": "#93c5fd", shape: "round-rectangle" } },
-        { selector: 'node[label = "ESGIndicator"]',     style: { "background-color": "#86efac", shape: "ellipse" } },
-        { selector: 'node[label = "CarbonScope"]',      style: { "background-color": "#a5b4fc", shape: "octagon" } },
-        // Anchor highlighting (the user-selected node from list selection)
-        {
-          selector: "node.anchor",
-          style: {
-            "border-color": "#ff6b35",
-            "border-width": 4,
-            width: 48,
-            height: 48,
-            "z-index": 10,
+          {
+            selector: "edge",
+            style: {
+              width: 1,
+              "line-color": EDGE,
+              "target-arrow-color": EDGE,
+              "target-arrow-shape": "triangle",
+              "arrow-scale": 0.7,
+              "curve-style": "bezier",
+              "transition-property": "opacity, line-color",
+              "transition-duration": 150,
+            },
           },
-        },
-        {
-          selector: "node:selected",
-          style: { "border-width": 3, "border-color": "#fb923c", "border-opacity": 1 },
-        },
-      ],
-        layout: { name: "concentric", animate: false, minNodeSpacing: 16 },
+          // Relationship names appear only on the edges in focus.
+          {
+            selector: "edge.active",
+            style: {
+              "line-color": EDGE_ACTIVE,
+              "target-arrow-color": EDGE_ACTIVE,
+              label: "data(type)",
+              "font-family": fontFamily,
+              "font-size": "10px",
+              color: TEXT,
+              "text-rotation": "autorotate",
+              "text-background-color": SURFACE,
+              "text-background-opacity": 0.9,
+              "text-background-padding": "2px",
+              "z-index": 5,
+            },
+          },
+          // Around a root the name sits level, next to the outer node: one
+          // name per row, like a table.
+          {
+            selector: "edge.near-target.active",
+            style: { label: "", "target-label": "data(type)", "target-text-offset": 68 },
+          },
+          {
+            selector: "edge.near-source.active",
+            style: { label: "", "source-label": "data(type)", "source-text-offset": 68 },
+          },
+          // An edge to a node behind another line of its layer: straight to
+          // the lane before that line, along it, and a short stub into the node.
+          { selector: "edge.bus", style: { "curve-style": "taxi", "taxi-turn-min-distance": 4 } },
+          { selector: "edge.bus.go-right", style: { "taxi-direction": "rightward" } },
+          { selector: "edge.bus.go-left", style: { "taxi-direction": "leftward" } },
+          { selector: "edge.bus.near-target", style: { "taxi-turn": `-${BUS_STUB}px`, "target-text-offset": 12 } },
+          { selector: "edge.bus.near-source", style: { "taxi-turn": `${BUS_STUB}px`, "source-text-offset": 12 } },
+          { selector: "edge.bus.side-right", style: { "target-text-margin-x": -56, "source-text-margin-x": -56 } },
+          { selector: "edge.bus.side-left", style: { "target-text-margin-x": 56, "source-text-margin-x": 56 } },
+          // An indented list (the outline plan): the edge turns down just
+          // after its parent and into the row of its child; the label of a
+          // row starts after the line going down.
+          { selector: "edge.tree", style: { "curve-style": "taxi", "taxi-turn-min-distance": 4 } },
+          // Cytoscape measures the turn from the edge of the node, and falls
+          // back to an L through the other rows if it is not between the two.
+          { selector: "edge.tree.near-target", style: { "taxi-direction": "rightward", "taxi-turn": `${OUTLINE_STUB - NODE_HALF}px` } },
+          { selector: "edge.tree.near-source", style: { "taxi-direction": "leftward", "taxi-turn": `-${OUTLINE_STUB - NODE_HALF}px` } },
+          { selector: "edge.tree.near-target.at-root", style: { "taxi-turn": `${OUTLINE_STUB - ROOT_HALF}px` } },
+          { selector: "edge.tree.near-source.at-root", style: { "taxi-turn": `-${OUTLINE_STUB - ROOT_HALF}px` } },
+          {
+            selector: "edge.tree.near-target.active",
+            style: { "target-text-offset": 0, "target-text-margin-x": "data(_note)" } as unknown as cytoscape.Css.Edge,
+          },
+          {
+            selector: "edge.tree.near-source.active",
+            style: { "source-text-offset": 0, "source-text-margin-x": "data(_note)" } as unknown as cytoscape.Css.Edge,
+          },
+          { selector: "node.row", style: { "text-margin-x": OUTLINE_LABEL - NODE_HALF } },
+          { selector: ".faded", style: { opacity: 0.14 } },
+          {
+            selector: "node.anchor",
+            style: {
+              width: 32,
+              height: 32,
+              "border-width": 2,
+              "border-color": TEXT_STRONG,
+              color: TEXT_STRONG,
+              "z-index": 10,
+            },
+          },
+          { selector: "node.anchor.row", style: { "text-margin-x": OUTLINE_LABEL - ROOT_HALF } },
+          { selector: "node:selected", style: { "border-width": 2, "border-color": TEXT_STRONG, color: TEXT_STRONG } },
+        ],
+        // A caller that knows the rings sets `_ring` on every node (higher is
+        // closer to the centre); nodes keep their order along a ring. Any
+        // other graph starts unplaced and is laid out by `arrange`.
+        layout: (presetRings
+          ? {
+              name: "concentric",
+              animate: false,
+              minNodeSpacing: 36,
+              avoidOverlap: true,
+              startAngle: (3 / 2) * Math.PI,
+              concentric: (node: NodeSingular) => Number(node.data("_ring") ?? 0),
+              levelWidth: () => 1,
+            }
+          : { name: "preset" }) as cytoscape.LayoutOptions,
       });
     } catch (err) {
       // Last-resort guard — even after dedup/dangling-edge filtering, malformed
@@ -161,87 +483,225 @@ export function CytoscapeView({ graph, anchorIds = NO_ANCHORS, onNodeTap, height
       return;
     }
 
-    // Fit to viewport with padding so graphs always render at a sensible size,
-    // regardless of node count (5 nodes vs 50 nodes).
-    cy.ready(() => {
-      cy.fit(undefined, 40);
-      // Cap zoom so very small graphs don't fill the canvas with one giant node
-      if (cy.zoom() > 1.2) cy.zoom(1.2);
-      cy.center();
-    });
-
     cyRef.current = cy;
+
+    // Placement and the first fit happen in the anchor effect below, which
+    // runs after this one in the same commit and knows the roots.
 
     cy.on("tap", "node", (evt) => {
       const node = evt.target as NodeSingular;
-      const data = node.data() as Record<string, unknown>;
-      setSelected({ id: String(data.id ?? ""), data });
+      const data = node.data() as NodeData;
+      const id = String(data.id ?? "");
+      pinnedRef.current = id;
+      setSelected({ id, data });
+      applyEmphasis();
       const cb = onNodeTapRef.current;
-      if (cb) cb(String(data.id ?? ""), String(data.label ?? ""));
+      if (cb) cb(id, String(data.label ?? ""));
     });
 
     cy.on("tap", (evt) => {
-      if (evt.target === cy) setSelected(null);
+      if (evt.target !== cy) return;
+      pinnedRef.current = null;
+      setSelected(null);
+      applyEmphasis();
     });
 
+    cy.on("mouseover", "node", (evt) => {
+      const data = (evt.target as NodeSingular).data() as NodeData;
+      hoverRef.current = String(data.id ?? "");
+      applyEmphasis();
+    });
+    cy.on("mouseout", "node", () => {
+      hoverRef.current = null;
+      applyEmphasis();
+    });
+    // Cytoscape only reports a node's mouseout while the pointer is still on
+    // the canvas; leaving the canvas straight from a node would leave the
+    // emphasis on.
+    const container = ref.current;
+    const clearHover = () => {
+      if (hoverRef.current === null) return;
+      hoverRef.current = null;
+      applyEmphasis();
+    };
+    container.addEventListener("mouseleave", clearHover);
+
+    // Once the user has moved the view it is theirs: a resize keeps it.
+    cy.on("scrollzoom pinchzoom dragpan", () => { touchedRef.current = true; });
+    cy.on("dragfree", "node", () => { touchedRef.current = true; });
+
+    // Keep the drawing in step with the container (e.g. the inspector pane
+    // opening): lay it out again for the new size, unless the user has moved
+    // the view — then only the canvas is resized.
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => { if (touchedRef.current) cy.resize(); else arrange(); })
+        : null;
+    observer?.observe(container);
+
     return () => {
+      observer?.disconnect();
+      container.removeEventListener("mouseleave", clearHover);
       cyRef.current = null;
       cy.destroy();
     };
     // Rebuild only when the graph data changes. `onNodeTap` is read via
     // onNodeTapRef and anchors are applied by the effect below, so neither
     // tears the instance down on parent re-renders.
-  }, [graph]);
+  }, [prepared, applyEmphasis, arrange]);
 
-  // Anchor highlighting — re-applied on anchor change without rebuilding the
-  // graph, and after every rebuild (this effect runs after the one above).
+  // Anchors — marked and laid out around on anchor change without rebuilding
+  // the graph, and after every rebuild (this effect runs after the one above).
   useEffect(() => {
+    rootsRef.current = anchorKey ? anchorKey.split("\u0000") : [];
     const cy = cyRef.current;
     if (!cy) return;
     cy.nodes().removeClass("anchor");
-    if (!anchorKey) return;
-    for (const nid of anchorKey.split("\u0000")) {
+    for (const nid of rootsRef.current) {
       const n = cy.getElementById(nid);
       if (n.length) n.addClass("anchor");
     }
-  }, [graph, anchorKey]);
+    arrange();
+  }, [prepared, anchorKey, arrange]);
+
+  // Legend focus — fades every class (or domain) but the chosen one.
+  useEffect(() => {
+    focusLabelRef.current = focusLabel;
+    focusKeyRef.current = focusKey;
+    applyEmphasis();
+  }, [focusLabel, focusKey, applyEmphasis]);
+
+  const zoomBy = (factor: number) => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    touchedRef.current = true;
+    cy.zoom({ level: cy.zoom() * factor, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+  };
+  const closeDetail = () => {
+    pinnedRef.current = null;
+    setSelected(null);
+    applyEmphasis();
+  };
+
+  const nodeCount = prepared.nodes.length;
+  const tapHint = hint ?? (detail ? "노드를 누르면 속성을 표시합니다" : "");
+  const selectedMeta = selected ? classMeta(String(selected.data.label ?? "")) : undefined;
+  const selectedDomain = selected ? domainOf(String(selected.data.label ?? "")) : undefined;
+  const properties = selected
+    ? Object.entries(selected.data).filter(([k]) => !INTERNAL_KEYS.has(k))
+    : [];
 
   return (
-    <div className="relative w-full h-full">
-      <div
-        ref={ref}
-        className="w-full border border-ink-700 rounded-lg bg-ink-950"
-        style={{ height: typeof height === "number" ? `${height}px` : height, minHeight: 400 }}
-      />
-      {renderError && (
-        <div className="absolute inset-2 flex items-center justify-center px-4 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs text-center">
-          그래프 렌더링 실패 — {renderError}
+    // The box has the height; the canvas takes what the legend leaves, so
+    // nothing is ever drawn underneath the legend.
+    <div
+      className="@container flex w-full flex-col overflow-hidden rounded-lg border border-ink-700 bg-ink-975"
+      style={{ height: typeof height === "number" ? `${height}px` : height, minHeight: 400 }}
+    >
+      <div className="relative min-h-0 flex-1">
+        {/* Cytoscape forces `position: relative` on its container (an
+            unlayered rule, so it beats Tailwind's layered `absolute`), so
+            the container cannot be the positioned box itself: this wrapper
+            is, and the container fills it. */}
+        <div className="absolute inset-0">
+          <div
+            ref={ref}
+            role="img"
+            aria-label={`관계 그래프: 노드 ${nodeCount}개, 관계 ${prepared.edges.length}개`}
+            className="h-full w-full"
+          />
         </div>
-      )}
-      {selected && (
-        <div className="absolute top-2 right-2 w-72 bg-ink-900 border border-ink-700 rounded-lg shadow-xl p-4 z-10">
-          <div className="flex items-start justify-between mb-2">
-            <h4 className="text-sm font-semibold text-accent-300">
-              {String(selected.data.label ?? "Node")}
-            </h4>
-            <button type="button" onClick={() => setSelected(null)} aria-label="노드 상세 닫기" className="text-ink-400 hover:text-ink-200 transition ml-2 shrink-0">
-              <X className="w-4 h-4" />
+
+        {nodeCount === 0 && !renderError && (
+          <div className="absolute inset-0 flex items-center justify-center text-sm text-ink-500 pointer-events-none">
+            표시할 관계가 없습니다
+          </div>
+        )}
+
+        {renderError && (
+          <div role="alert" className="notice notice-warn absolute inset-3 flex items-center justify-center text-center">
+            그래프 렌더링 실패: {renderError}
+          </div>
+        )}
+
+        {detail && selected && (
+          <div className="pop-in absolute top-3 right-3 w-72 max-h-[calc(100%-1.5rem)] overflow-y-auto card p-4 shadow-[0_8px_24px_rgb(0_0_0/0.4)] z-10">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-xs text-ink-400">
+                  {selectedDomain && <DomainGlyph domain={selectedDomain} />}
+                  <span>{selectedMeta?.ko ?? VIRTUAL_LABELS[String(selected.data.label ?? "")] ?? String(selected.data.label ?? "노드")}</span>
+                </div>
+                <h4 className="mt-1 text-sm font-medium text-ink-100 wrap-break-word">
+                  {String(selected.data.name_ko ?? selected.id)}
+                </h4>
+              </div>
+              <button type="button" onClick={closeDetail} aria-label="노드 상세 닫기" className="btn btn-ghost btn-sm w-8 px-0 shrink-0 -mt-1 -mr-1">
+                <X strokeWidth={1.5} />
+              </button>
+            </div>
+            <div className="mt-2"><span className="part-tag">{selected.id}</span></div>
+            {properties.length > 0 && (
+              <dl className="mt-4 space-y-2">
+                {properties.slice(0, 12).map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="font-mono text-2xs text-ink-500">{k}</dt>
+                    <dd className="text-xs text-ink-100 wrap-break-word line-clamp-3">{formatValue(v)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {properties.length > 12 && (
+              <div className="mt-3 text-2xs text-ink-500">외 {properties.length - 12}개 속성</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Under the canvas, never on it: the legend (colour and shape are
+          the domain; each entry is a class in this graph with its node
+          count, and picking one fades the rest), how to move around, and
+          the zoom buttons. */}
+      {nodeCount > 0 && !renderError && (
+        <div className="flex shrink-0 items-start gap-2 border-t border-ink-700 px-2 py-1">
+          <ul aria-label="범례" className="flex max-h-28 min-w-0 flex-1 flex-wrap gap-x-1 overflow-y-auto py-0.5">
+            {legend.map((row) => {
+              const on = focusLabel === row.label;
+              return (
+                <li key={row.label}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    title={row.title}
+                    onClick={() => setFocusLabel(on ? null : row.label)}
+                    className={[
+                      "h-6 px-2 rounded-sm flex items-center gap-1.5 text-xs whitespace-nowrap transition-colors",
+                      on ? "bg-ink-800 text-ink-100" : "text-ink-400 hover:bg-ink-800 hover:text-ink-100",
+                    ].join(" ")}
+                  >
+                    <DomainGlyph domain={row.domain} />
+                    <span>{row.ko}</span>
+                    <span className="font-mono text-2xs text-ink-500">{row.count}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="hidden @3xl:block max-w-64 shrink-0 self-center text-right text-2xs leading-4 text-ink-500">
+            드래그로 이동, 휠로 확대
+            {tapHint && <><br />{tapHint}</>}
+          </p>
+          <div className="flex shrink-0 gap-1">
+            <button type="button" onClick={() => zoomBy(0.8)} aria-label="축소" title="축소" className="btn btn-ghost btn-sm h-7 w-7 px-0">
+              <Minus strokeWidth={1.5} />
+            </button>
+            <button type="button" onClick={() => zoomBy(1.25)} aria-label="확대" title="확대" className="btn btn-ghost btn-sm h-7 w-7 px-0">
+              <Plus strokeWidth={1.5} />
+            </button>
+            <button type="button" onClick={arrange} aria-label="화면에 맞춤" title="화면에 맞춤" className="btn btn-ghost btn-sm h-7 w-7 px-0">
+              <Maximize strokeWidth={1.5} />
             </button>
           </div>
-          <div className="text-xs font-mono text-ink-400 mb-3 break-all">{selected.id}</div>
-          <dl className="space-y-1.5 text-xs">
-            {Object.entries(selected.data)
-              .filter(([k]) => !["id", "label", "name_ko"].includes(k))
-              .slice(0, 12)
-              .map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-2">
-                  <dt className="text-ink-400 shrink-0 font-medium">{k}:</dt>
-                  <dd className="text-ink-200 truncate text-right">
-                    {v == null ? "—" : String(v).slice(0, 60)}
-                  </dd>
-                </div>
-              ))}
-          </dl>
         </div>
       )}
     </div>

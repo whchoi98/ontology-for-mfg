@@ -31,8 +31,11 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
     <>
       <div className="flex h-screen overflow-hidden">
         <Sidebar />
-        <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
-          <div className="flex items-center justify-end gap-3 px-6 h-12 bg-ink-950/85 backdrop-blur-sm border-b border-ink-800/60 shrink-0">
+        <main className="relative flex-1 min-w-0 flex flex-col overflow-hidden">
+          {/* Global controls float over the right end of the page's own
+              header row (PageHeader reserves the space), so there is one
+              56px header line instead of two stacked bars. */}
+          <div className="absolute top-0 right-6 z-30 h-14 flex items-center gap-2">
             <GuidedTour />
             <PersonaSwitch />
           </div>

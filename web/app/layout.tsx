@@ -1,18 +1,24 @@
 import type { Metadata } from 'next';
-import { Noto_Sans_KR } from 'next/font/google';
+import { IBM_Plex_Mono, IBM_Plex_Sans_KR } from 'next/font/google';
 import './globals.css';
 
 import { PersonaProvider } from '@/lib/persona-context';
 import LayoutShell from '@/components/LayoutShell';
 
-// Pretendard isn't on Google Fonts and the GitHub release ZIP exceeds
-// CDN limits — using Noto Sans KR (Google Fonts CDN-friendly) for reliable
-// builds. Replace with Pretendard via next/font/local once font CDN is set up.
-const pretendard = Noto_Sans_KR({
+// IBM Plex Sans KR for the interface, IBM Plex Mono for ids, codes and
+// figures. Weights are limited to the three the design uses (400 / 500 / 600).
+const ui = IBM_Plex_Sans_KR({
   subsets: ['latin'],
-  weight: ['400', '500', '700', '900'],
+  weight: ['400', '500', '600'],
   display: 'swap',
-  variable: '--font-pretendard',
+  variable: '--font-ui',
+});
+
+const code = IBM_Plex_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  display: 'swap',
+  variable: '--font-code',
 });
 
 export const metadata: Metadata = {
@@ -23,8 +29,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko" className={`${pretendard.variable} dark`}>
-      <body className="font-sans antialiased h-screen overflow-hidden bg-ink-950 text-ink-200">
+    <html lang="ko" className={`${ui.variable} ${code.variable} dark`}>
+      <body className="font-sans antialiased h-screen overflow-hidden bg-ink-950 text-ink-100">
         <PersonaProvider>
           {/* LayoutShell branches on pathname: /manny renders a minimal
               chrome-free shell (chat-only popup); other paths render the

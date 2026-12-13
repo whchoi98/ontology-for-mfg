@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Zap, X, Filter, Activity, AlertTriangle, RotateCcw, FileDown } from "lucide-react";
+import { FileDown, Loader2, Play, RotateCcw } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { exportToPdf } from "@/lib/pdf-export";
 import { SCMMap } from "@/components/SCMMap";
@@ -19,20 +19,6 @@ const REGS = ["IRA-30D", "USMCA-Auto75", "CBAM", "PLAIN"] as const;
 
 const REGION_LABEL_SHORT: Record<string, string> = {
   KR: "한국", CN: "중국", VN: "베트남", MX: "멕시코", PL: "폴란드", US: "미국", IN: "인도",
-};
-
-const REG_TONE: Record<string, string> = {
-  "IRA-30D":      "border-red-500/40 bg-red-500/10 text-red-200",
-  "USMCA-Auto75": "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  "CBAM":         "border-amber-500/40 bg-amber-500/10 text-amber-200",
-  "PLAIN":        "border-slate-500/40 bg-slate-500/10 text-slate-200",
-};
-
-const MODE_TONE: Record<string, string> = {
-  SEA:  "border-sky-500/40 bg-sky-500/10 text-sky-200",
-  AIR:  "border-violet-500/40 bg-violet-500/10 text-violet-200",
-  RAIL: "border-cyan-500/40 bg-cyan-500/10 text-cyan-200",
-  ROAD: "border-amber-500/40 bg-amber-500/10 text-amber-200",
 };
 
 export default function LanePage() {
@@ -220,70 +206,79 @@ export default function LanePage() {
         tech="Cypher TradeLane + IRA/USMCA/CBAM 규제 매핑 → reroute 시뮬 + CBAM 부담액 환산"
       />
 
-      {/* ═══ Reroute banner ═══ */}
-      {rerouteBanner && (
-        <div className="border-b border-orange-500/40 bg-orange-500/10 px-6 py-2 flex items-center gap-3">
-          <Zap className="w-4 h-4 text-orange-300 shrink-0" />
-          <div className="text-xs text-orange-100 flex-1 min-w-0">
-            <span className="font-bold mr-2">{rerouteBanner.event}</span>
-            <span className="text-orange-200/90">{rerouteBanner.message}</span>
-            {rerouteBanner.lanes_to_drop && (
-              <span className="ml-3 text-red-300">
-                ✕ {rerouteBanner.lanes_to_drop.length}개 lane 차단
-              </span>
-            )}
-            {rerouteBanner.new_lanes && rerouteBanner.new_lanes.length > 0 && (
-              <span className="ml-2 text-emerald-300">
-                + {rerouteBanner.new_lanes.length}개 lane 신규
-              </span>
-            )}
-          </div>
-          <button
-            onClick={downloadReroutePdf}
-            className="flex items-center gap-1 text-[10px] font-mono px-2 py-1 rounded-sm border border-orange-400/40 text-orange-200 hover:bg-orange-500/15"
-            title="Reroute 결과를 PDF로 다운로드"
-          >
-            <FileDown className="w-3 h-3" /> PDF
-          </button>
-          <button
-            onClick={clearReroute}
-            className="flex items-center gap-1 text-[10px] font-mono px-2 py-1 rounded-sm border border-orange-400/40 text-orange-200 hover:bg-orange-500/15"
-          >
-            <RotateCcw className="w-3 h-3" /> RESET
-          </button>
-          <button onClick={clearReroute} className="text-orange-300 hover:text-orange-100">
-            <X className="w-4 h-4" />
-          </button>
+      {/* ═══ Reroute notice: a simulation is applied ═══ */}
+      {(rerouteBanner || exportError) && (
+        <div className="border-b border-ink-700 px-6 py-4 space-y-2">
+          {rerouteBanner && (
+            <div className="notice notice-warn flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-mono font-medium text-ink-100">{rerouteBanner.event}</span>
+                <span>{rerouteBanner.message}</span>
+                {rerouteBanner.lanes_to_drop && (
+                  <span className="text-bad">
+                    {rerouteBanner.lanes_to_drop.length}개 lane 차단
+                  </span>
+                )}
+                {rerouteBanner.new_lanes && rerouteBanner.new_lanes.length > 0 && (
+                  <span className="text-ok">
+                    {rerouteBanner.new_lanes.length}개 lane 신규
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={downloadReroutePdf}
+                className="btn btn-secondary btn-sm"
+                title="재경로 결과를 PDF로 다운로드"
+              >
+                <FileDown strokeWidth={1.5} /> PDF
+              </button>
+              <button type="button" onClick={clearReroute} className="btn btn-secondary btn-sm">
+                <RotateCcw strokeWidth={1.5} /> 초기화
+              </button>
+            </div>
+          )}
+
+          {exportError && (
+            <div role="alert" className="notice notice-bad">
+              {exportError}
+            </div>
+          )}
         </div>
       )}
 
-      {exportError && (
-        <div role="alert" className="border-b border-red-500/30 bg-red-500/10 px-6 py-2 text-xs text-red-300">
-          {exportError}
-        </div>
-      )}
-
-      {/* ═══ KPI strip ═══ */}
-      <div className="border-b border-ink-700 bg-ink-900/70 px-6 py-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        <Kpi label="Total Lanes" value={kpis.total} />
-        <Kpi label="Flagged"     value={kpis.flagged}    sub={`${Math.round((kpis.flagged / Math.max(1, kpis.total)) * 100)}% 규제 노출`} tone={kpis.flagged > 0 ? "amber" : "default"} />
-        <Kpi label="Avg Transit" value={`${kpis.avgTransit}일`} />
-        <Kpi label="Top Dest"    value={kpis.topDest ? `${REGION_LABEL_SHORT[kpis.topDest[0]] ?? kpis.topDest[0]}` : "—"} sub={kpis.topDest ? `${kpis.topDest[1]} lanes` : ""} />
-        <Kpi label="Modes"       value={kpis.modes} />
-        <Kpi label="Status"      value={kpis.status} tone={kpis.status === "REROUTE" ? "rose" : "emerald"} />
+      {/* ═══ KPI row: six cells of one height, split by hairlines ═══ */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px border-b border-ink-700 bg-ink-700">
+        <Kpi label="전체 lane">{kpis.total}</Kpi>
+        <Kpi label="규제 대상" sub={`전체의 ${Math.round((kpis.flagged / Math.max(1, kpis.total)) * 100)}%`}>
+          {kpis.flagged}
+        </Kpi>
+        <Kpi label="평균 운송일" unit="일">{kpis.avgTransit}</Kpi>
+        <Kpi label="최다 도착지" sub={kpis.topDest ? `lane ${kpis.topDest[1]}개` : undefined}>
+          {kpis.topDest ? REGION_LABEL_SHORT[kpis.topDest[0]] ?? kpis.topDest[0] : "—"}
+        </Kpi>
+        <Kpi label="운송 모드" unit="종">{kpis.modes}</Kpi>
+        <Kpi label="상태">
+          {kpis.status === "REROUTE" ? (
+            <span className="badge badge-warn self-center">재경로 적용</span>
+          ) : (
+            <span className="badge badge-ok self-center">안정</span>
+          )}
+        </Kpi>
       </div>
 
       {/* ═══ Main grid: map + right panel ═══ */}
-      <div className="flex-1 grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-0">
+      <div className="flex-1 grid grid-cols-1 xl:grid-cols-[1fr_320px]">
         {/* ─── Map ─── */}
-        <div className="p-4 min-h-[500px]">
+        <div className="p-6 min-h-125">
           {loadError && (
-            <div role="alert" className="mb-4 p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">
+            <div role="alert" className="notice notice-bad mb-4">
               {loadError}
             </div>
           )}
           {loading ? (
-            <div className="h-full flex items-center justify-center text-ink-500 text-sm">
+            <div className="h-full flex items-center justify-center gap-2 text-sm text-ink-500">
+              <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
               Lane 데이터 로딩 중...
             </div>
           ) : (
@@ -291,7 +286,9 @@ export default function LanePage() {
               lanes={
                 lanes.filter((l) => {
                   if (modeFilter.size > 0 && !modeFilter.has(l.mode)) return false;
-                  if (regFilter.size > 0 && !(l.regulations ?? []).some((r) => regFilter.has(r))) {
+                  const regs = l.regulations ?? [];
+                  const regMatch = regs.length === 0 ? regFilter.has("PLAIN") : regs.some((r) => regFilter.has(r));
+                  if (regFilter.size > 0 && !regMatch) {
                     return false;
                   }
                   return true;
@@ -304,67 +301,63 @@ export default function LanePage() {
         </div>
 
         {/* ─── Right control panel ─── */}
-        <aside className="border-l border-ink-700 bg-ink-900 p-4 space-y-5 overflow-y-auto">
+        <aside className="border-t xl:border-t-0 xl:border-l border-ink-700 bg-ink-900 p-4 space-y-6 overflow-y-auto">
           {/* Reroute simulator */}
           <section>
-            <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-1.5">
-              <Zap className="w-3 h-3" /> Reroute Simulator
-            </div>
-            <div className="space-y-1.5">
-              <RerouteBtn label="IRA 2026 발효" tone="rose"     onClick={() => triggerReroute("IRA_2026")} />
-              <RerouteBtn label="USMCA 2025 갱신" tone="emerald" onClick={() => triggerReroute("USMCA_2025")} />
-              <RerouteBtn label="CBAM 2026 발효" tone="amber"    onClick={() => triggerReroute("CBAM_2026")} />
+            <div className="label mb-2">재경로 시뮬레이션</div>
+            <div className="space-y-2">
+              <RerouteBtn label="IRA 2026 발효" onClick={() => triggerReroute("IRA_2026")} />
+              <RerouteBtn label="USMCA 2025 갱신" onClick={() => triggerReroute("USMCA_2025")} />
+              <RerouteBtn label="CBAM 2026 발효" onClick={() => triggerReroute("CBAM_2026")} />
             </div>
           </section>
 
           {/* Filters */}
           <section>
-            <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-1.5">
-              <Filter className="w-3 h-3" /> Mode Filter
+            <div className="flex items-center justify-between mb-2">
+              <div className="label">운송 모드</div>
+              {modeFilter.size > 0 && (
+                <button type="button" onClick={() => setModeFilter(new Set())} className={CLEAR_LINK}>초기화</button>
+              )}
             </div>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-2">
               {MODES.map((m) => (
-                <FilterChip key={m} active={modeFilter.has(m)} tone={MODE_TONE[m]} onClick={() => toggleMode(m)}>
+                <FilterChip key={m} active={modeFilter.has(m)} onClick={() => toggleMode(m)}>
                   {m}
                 </FilterChip>
               ))}
-              {modeFilter.size > 0 && (
-                <button onClick={() => setModeFilter(new Set())} className="text-[10px] text-ink-500 hover:text-ink-200 px-1.5">초기화</button>
-              )}
             </div>
           </section>
 
           <section>
-            <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-1.5">
-              <AlertTriangle className="w-3 h-3" /> Regulation Filter
+            <div className="flex items-center justify-between mb-2">
+              <div className="label">규제</div>
+              {regFilter.size > 0 && (
+                <button type="button" onClick={() => setRegFilter(new Set())} className={CLEAR_LINK}>초기화</button>
+              )}
             </div>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-2">
               {REGS.map((r) => (
-                <FilterChip key={r} active={regFilter.has(r)} tone={REG_TONE[r]} onClick={() => toggleReg(r)}>
+                <FilterChip key={r} active={regFilter.has(r)} onClick={() => toggleReg(r)}>
                   {r}
                 </FilterChip>
               ))}
-              {regFilter.size > 0 && (
-                <button onClick={() => setRegFilter(new Set())} className="text-[10px] text-ink-500 hover:text-ink-200 px-1.5">초기화</button>
-              )}
             </div>
           </section>
 
           {/* By-destination bars */}
           <section>
-            <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-1.5">
-              <Activity className="w-3 h-3" /> By Destination
-            </div>
-            <div className="space-y-1">
+            <div className="label mb-2">도착지별 lane</div>
+            <div className="space-y-2">
               {destBars.map((b) => (
-                <div key={b.code} className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono text-ink-300 w-12 shrink-0">
+                <div key={b.code} className="flex items-center gap-2 h-4">
+                  <span className="w-12 shrink-0 text-xs text-ink-500">
                     {REGION_LABEL_SHORT[b.code] ?? b.code}
                   </span>
-                  <div className="relative flex-1 h-3 bg-ink-800 rounded-sm overflow-hidden">
-                    <div className="absolute inset-y-0 left-0 bg-accent-500/70" style={{ width: `${b.pct}%` }} />
+                  <div className="flex-1 h-1.5 rounded-sm bg-ink-800 overflow-hidden">
+                    <div className="h-full rounded-sm bg-accent-500" style={{ width: `${b.pct}%` }} />
                   </div>
-                  <span className="text-[10px] font-mono text-ink-400 w-7 text-right">{b.n}</span>
+                  <span className="w-8 shrink-0 text-right font-mono text-xs text-ink-100">{b.n}</span>
                 </div>
               ))}
             </div>
@@ -372,18 +365,21 @@ export default function LanePage() {
 
           {/* Reroute detail */}
           {(droppedIds.length > 0 || addedIds.length > 0) && (
-            <section className="border-t border-ink-700 pt-4">
-              <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2">
-                Reroute Detail
-              </div>
+            <section>
+              <div className="label mb-2">재경로 상세</div>
               {rerouteBanner?.lanes_to_drop && rerouteBanner.lanes_to_drop.length > 0 && (
-                <div className="mb-3">
-                  <div className="text-[10px] text-red-300 mb-1 font-medium">DROPPED ({rerouteBanner.lanes_to_drop.length})</div>
-                  <ul className="space-y-0.5">
+                <div className="mb-4">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="badge badge-bad">차단</span>
+                    <span className="font-mono text-2xs text-ink-500">{rerouteBanner.lanes_to_drop.length}</span>
+                  </div>
+                  <ul>
                     {rerouteBanner.lanes_to_drop.map((l) => (
-                      <li key={l.id} className="text-[11px] font-mono text-red-200/80 truncate">
-                        {REGION_LABEL_SHORT[l.origin_region] ?? l.origin_region} → {REGION_LABEL_SHORT[l.dest_region] ?? l.dest_region}
-                        <span className="text-ink-500 ml-1.5">({l.mode})</span>
+                      <li key={l.id} className={DETAIL_ROW}>
+                        <span className="min-w-0 truncate text-ink-100">
+                          {REGION_LABEL_SHORT[l.origin_region] ?? l.origin_region} → {REGION_LABEL_SHORT[l.dest_region] ?? l.dest_region}
+                        </span>
+                        <span className="shrink-0 font-mono text-2xs text-ink-500">{l.mode}</span>
                       </li>
                     ))}
                   </ul>
@@ -391,12 +387,17 @@ export default function LanePage() {
               )}
               {rerouteBanner?.new_lanes && rerouteBanner.new_lanes.length > 0 && (
                 <div>
-                  <div className="text-[10px] text-emerald-300 mb-1 font-medium">ADDED ({rerouteBanner.new_lanes.length})</div>
-                  <ul className="space-y-0.5">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="badge badge-ok">신규</span>
+                    <span className="font-mono text-2xs text-ink-500">{rerouteBanner.new_lanes.length}</span>
+                  </div>
+                  <ul>
                     {rerouteBanner.new_lanes.map((l) => (
-                      <li key={l.id} className="text-[11px] font-mono text-emerald-200/80 truncate">
-                        {REGION_LABEL_SHORT[l.origin_region] ?? l.origin_region} → {REGION_LABEL_SHORT[l.dest_region] ?? l.dest_region}
-                        <span className="text-ink-500 ml-1.5">({l.mode}·{l.transit_days}일)</span>
+                      <li key={l.id} className={DETAIL_ROW}>
+                        <span className="min-w-0 truncate text-ink-100">
+                          {REGION_LABEL_SHORT[l.origin_region] ?? l.origin_region} → {REGION_LABEL_SHORT[l.dest_region] ?? l.dest_region}
+                        </span>
+                        <span className="shrink-0 font-mono text-2xs text-ink-500">{l.mode} {l.transit_days}일</span>
                       </li>
                     ))}
                   </ul>
@@ -412,51 +413,48 @@ export default function LanePage() {
 
 // ─── Small components ──────────────────────────────────────────────────────
 
-function Kpi({ label, value, sub, tone = "default" }: {
-  label: string; value: string | number; sub?: string;
-  tone?: "default" | "amber" | "rose" | "emerald";
+const CLEAR_LINK = "text-xs text-ink-400 hover:text-ink-100 transition-colors";
+const DETAIL_ROW = "flex items-center justify-between gap-2 h-6 text-xs";
+
+// Label, figure, what it compares to. The third line is always there so the
+// six cells keep one height whether or not a figure has a comparison.
+function Kpi({ label, unit, sub, children }: {
+  label: string; unit?: string; sub?: string; children: React.ReactNode;
 }) {
-  const toneClass = {
-    default: "text-ink-100",
-    amber:   "text-amber-200",
-    rose:    "text-rose-200",
-    emerald: "text-emerald-200",
-  }[tone];
   return (
-    <div>
-      <div className="text-[9px] uppercase tracking-wider text-ink-500 font-semibold">{label}</div>
-      <div className={`text-lg font-bold font-mono ${toneClass}`}>{value}</div>
-      {sub && <div className="text-[10px] text-ink-500 -mt-0.5">{sub}</div>}
+    <div className="bg-ink-950 px-6 py-4">
+      <div className="text-xs text-ink-500">{label}</div>
+      <div className="mt-2 h-6 flex items-baseline gap-1 text-2xl leading-none font-medium text-ink-100">
+        {children}
+        {unit && <span className="text-sm font-normal text-ink-400">{unit}</span>}
+      </div>
+      <div className="mt-2 h-4 text-xs text-ink-400">{sub}</div>
     </div>
   );
 }
 
-function RerouteBtn({ label, tone, onClick }: { label: string; tone: "rose" | "emerald" | "amber"; onClick: () => void }) {
-  const cls = {
-    rose:    "border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20",
-    emerald: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20",
-    amber:   "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20",
-  }[tone];
+function RerouteBtn({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button
-      onClick={onClick}
-      className={`w-full flex items-center justify-between gap-2 border rounded-md px-2.5 py-1.5 text-xs font-medium transition ${cls}`}
-    >
+    <button type="button" onClick={onClick} className="btn btn-secondary w-full justify-between">
       <span>{label}</span>
-      <Zap className="w-3 h-3" />
+      <Play className="text-ink-500" strokeWidth={1.5} />
     </button>
   );
 }
 
-function FilterChip({ children, active, tone, onClick }: {
-  children: React.ReactNode; active: boolean; tone?: string; onClick: () => void;
+function FilterChip({ children, active, onClick }: {
+  children: React.ReactNode; active: boolean; onClick: () => void;
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={[
-        "text-[10px] font-mono px-2 py-1 rounded-sm border transition",
-        active ? (tone ?? "border-accent-500 bg-accent-500/20 text-accent-100") : "border-ink-700 bg-ink-800 text-ink-400 hover:border-ink-500",
+        "h-7 px-2 rounded-md border font-mono text-2xs transition-colors",
+        active
+          ? "border-ink-600 bg-ink-800 text-ink-100"
+          : "border-ink-700 bg-ink-900 text-ink-400 hover:border-ink-600 hover:text-ink-100",
       ].join(" ")}
     >
       {children}
