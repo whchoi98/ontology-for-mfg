@@ -30,7 +30,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 | Web | Next.js 16 (App Router, standalone, Turbopack) · React 19 · Tailwind CSS 4 (CSS-first `@theme`) · Cytoscape.js · jsPDF + html2canvas |
 | Knowledge graph | Amazon Neptune 1.4.8.1 (openCypher) — VPC-internal, accessed via API only; API role is read-only |
 | Search | Amazon OpenSearch Serverless (VECTORSEARCH collection, k-NN HNSW, Titan v2 1024-d) |
-| LLM | Bedrock Converse API — `global.anthropic.claude-sonnet-5-5` (chat agent, effort via `MFG_SONNET_EFFORT`), `global.anthropic.claude-haiku-4-5-20251001-v1:0` (8D writer, follow-ups, codegraph community labelling) |
+| LLM | Bedrock Converse API — `global.anthropic.claude-sonnet-5-5` (chat agent, effort via `MFG_SONNET_EFFORT`), `global.anthropic.claude-haiku-4-5-20251001-v1:0` (8D writer, follow-ups), `global.anthropic.claude-haiku-5-5` (codegraph community labelling) — all global cross-region inference profiles |
 | Guardrails | Bedrock Guardrails, STANDARD tier (`apac.guardrail.v1:0` profile) — ADR-011 |
 | Auth | Amazon Cognito User Pool (us-east-1, created by EdgeStack) |
 | Compute | ECS Fargate (ARM64) · 2 services (api, web) + one-shot loader task |
@@ -248,7 +248,7 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after the 2026-12 review: pytest 411; web vitest 117; cdk Jest 53)
+  (after the 2026-12 review: pytest 420; web vitest 117; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
   suite, no AWS needed

@@ -8,7 +8,7 @@ operations / ESG) into 12 agentic-AI scenarios surfaced through a
 dark-theme Next.js dashboard. The engine layer combines Amazon Neptune
 (openCypher knowledge graph), Amazon OpenSearch Serverless (hybrid
 BM25 + k-NN search), and Amazon Bedrock (Claude Sonnet 5.5 for the chat
-agent, Haiku 4.5 for 8D / follow-ups / community labelling, Bedrock
+agent, Haiku 4.5 for 8D / follow-ups, Haiku 5.5 for community labelling, Bedrock
 Guardrails on chat input + output). Everything runs on ECS Fargate
 ARM64 behind a Cognito-protected CloudFront distribution at
 `https://mfg-ontology.whchoi.net`.
@@ -79,7 +79,7 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   Python (AOSS doesn't ship the search-pipeline module).
 - `api/services/lane_router.py` / `rfm_scorer.py` / `carbon_calc.py` /
   `compliance_engine.py` — domain-specific deterministic engines.
-- `scripts/label_communities.py` — Bedrock Haiku community labeller for
+- `scripts/label_communities.py` — Bedrock Haiku 5.5 community labeller for
   the graphify code knowledge graph (188 communities × Korean 2–5 word
   names).
 
@@ -257,7 +257,7 @@ User → CloudFront → ALB → API → (Neptune ∪ AOSS ∪ Bedrock) → SSE �
 | `/api/eight-d` writer (J) | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | Schema-enforced 8 string fields; 2.5–3× faster than Sonnet (ADR-001) |
 | `/api/chat` follow-up chips | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 300-token single shot, 5s budget |
 | Chat input / output screening | Bedrock Guardrail `356xcbgyqcpq` (STANDARD, `apac.guardrail.v1:0`) | Korean-capable tier (ADR-011) |
-| `scripts/label_communities.py` | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 188 short labels; cost + latency win |
+| `scripts/label_communities.py` | `global.anthropic.claude-haiku-5-5` (effort `low`) | 188 short labels in ~14 s; no `temperature` on this model |
 | Embeddings (query + loader documents) | `amazon.titan-embed-text-v2:0` | 1024-d, ap-northeast-2 native |
 | Reranker | (env-disabled in current deploy) | Not GA in ap-northeast-2 |
 
@@ -266,8 +266,8 @@ User → CloudFront → ALB → API → (Neptune ∪ AOSS ∪ Bedrock) → SSE �
 See [`docs/decisions/`](decisions/) for full ADRs. Headlines:
 
 - **ADR-001** — Bedrock model split: Sonnet for the chat agent (Sonnet 5.5
-  since v0.6.0), Haiku 4.5 for structured-output writers (8D, follow-ups,
-  community labels)
+  since v0.6.0), Haiku 4.5 for structured-output writers (8D, follow-ups),
+  Haiku 5.5 for the offline community labeller
 - **ADR-002** — Read-only Cypher gateway via regex deny-list + row caps,
   backed by a read-only Neptune IAM policy (defense-in-depth against
   prompt-injection)

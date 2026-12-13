@@ -16,7 +16,7 @@ migration helpers.
   `--only api|web`, `--tag <tag>` (rollback, no build). Procedure:
   `docs/runbooks/deploy-production.md`
 - `label_communities.py` — Read `graphify-out/graph.json`, group nodes by
-  Louvain community, ask Bedrock Haiku 4.5 for a Korean 2–5 word label per
+  Louvain community, ask Bedrock Haiku 5.5 for a Korean 2–5 word label per
   community, then patch:
   - `web/public/codegraph/graph.json`  (adds top-level `community_labels` map)
   - `web/public/codegraph/graph.html`  (RAW_NODES `community_name` + LEGEND `label`)
@@ -45,10 +45,11 @@ cp graphify-out/{graph.html,graph.json,GRAPH_REPORT.md,manifest.json} \
    web/public/codegraph/
 ```
 
-The script is idempotent in spirit: 188 community labels × Bedrock Haiku
-takes ~28s and ~$0.05 per run. If you re-run without changing the
-underlying communities, you'll get the same labels (deterministic
-seed + low temperature).
+188 community labels × Bedrock Haiku 5.5 take ~14 s (measured 2026-12-13:
+73K input / 3.6K output tokens, 0 fallbacks). Labels are **not** reproducible
+across runs — Haiku 5.5 takes no `temperature`, and the same community came
+back with three wordings in four calls — so re-run only when the graph
+changed, and review the `community_labels.json` diff.
 
 Probe — after any change to `GUARDRAIL_TOPICS` / content filters in
 `infra-cdk/lib/ai-stack.ts` **and** deploying the AI stack, and after adding
@@ -61,13 +62,18 @@ python3 scripts/guardrail_probe.py        # v0.6.0 baseline: 0/43 benign blocked
 ## Conventions
 
 - **Bedrock model** — the labeller is hardcoded to
-  `global.anthropic.claude-haiku-4-5-20251001-v1:0` with `maxTokens=60`,
-  `temperature=0.1`. Don't bump tokens — the LLM produces a single line and
-  the regex post-processor strips quotes / trailing punctuation. (Haiku 4.5
-  still accepts `temperature`; the Sonnet 5.5 chat tier does not.)
+  `global.anthropic.claude-haiku-5-5` (global cross-region inference
+  profile) with `maxTokens=1024` and effort `low`
+  (`additionalModelRequestFields.output_config.effort`). Haiku 5.5 rejects
+  `temperature` and thinks by default; the thinking counts toward
+  `maxTokens` (one label used 246 output tokens), so don't cut the cap back
+  to the old 60. A rejected request does not fail the run — `label_all`
+  turns it into `Community N` — so `tests/scripts/test_label_communities.py`
+  pins the request shape. The regex post-processor strips quotes / trailing
+  punctuation.
 - **Concurrency** — 8 concurrent Bedrock calls via
-  `ThreadPoolExecutor(max_workers=8)`. Bedrock Haiku CRIP for
-  ap-northeast-2 handles this comfortably; bump cautiously
+  `ThreadPoolExecutor(max_workers=8)`. The global Haiku 5.5 profile called
+  from ap-northeast-2 handles this comfortably; bump cautiously
 - **Patching strategy** — regex search/replace anchored on `"cid": N` and
   `"label": "Community N"` so we only rewrite untouched defaults. Re-runs
   with custom labels in place are safe (won't be touched)

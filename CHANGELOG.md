@@ -3,7 +3,9 @@
 ## Unreleased — 2026-12-13 (maintenance review)
 
 A review pass over the API, the web app, the CDK stacks and CI. No version
-bump; nothing here is deployed yet.
+bump. Rolled out on 2026-12-13 (api `aa5b8c83ff21`, web `9b6dbbc3b678`, Edge /
+Compute / Observability stacks); the changes under "Models" touch dev-side
+scripts only and need no deploy.
 
 ### CI was failing on two jobs
 - web `npm audit --omit=dev --audit-level=high` (dompurify high, next
@@ -76,7 +78,25 @@ bump; nothing here is deployed yet.
   `docs/`, `tests/` are out of the Docker build context.
 - `docs/runbooks/deploy-production.md`: origin-verify prerequisites.
 
-Tests: pytest 411 (+31), vitest 117 (+39), cdk Jest 53 (+5).
+### Models
+- Every Claude model id the code uses is a `global.*` cross-region inference
+  profile. `scripts/label_communities.py` moves from Haiku 4.5 to
+  `global.anthropic.claude-haiku-5-5`; `data/synthetic/_bedrock.py` defaults
+  to `global.anthropic.claude-sonnet-5-5` (was the bare Sonnet 4.6 id) and to
+  the global Haiku 4.5 profile — the `api/config.py` fallbacks, now compared
+  by a test. The chat agent was already on Sonnet 5.5 global; the API's Haiku
+  tier (8D writer, follow-ups) stays on Haiku 4.5 global.
+- Request shapes follow the models (each rejection measured against Bedrock):
+  the labeller drops `temperature`, sends effort `low` and `maxTokens` 1024
+  (thinking counts toward it); `call_with_tool` drops `temperature` and the
+  forced `tool_choice`, asks for the tool in the system prompt, and sends
+  `effort` only on request (Haiku 4.5 rejects it). With the id alone changed
+  the labeller would have ended normally with 188 `Community N` labels.
+- Live check: 188 / 188 communities labelled in 13.8 s with no fallback;
+  `call_with_tool` returns items on Sonnet 5.5 and on Haiku 4.5. The shipped
+  `web/public/codegraph/*` labels were not regenerated.
+
+Tests: pytest 420 (+40), vitest 117 (+39), cdk Jest 53 (+5).
 
 ## 0.7.1 — 2026-10-26 (chat progress streaming)
 

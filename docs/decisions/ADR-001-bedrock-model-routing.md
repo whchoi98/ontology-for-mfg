@@ -1,6 +1,6 @@
 # ADR-001 — Bedrock model routing: Sonnet for chat (4.6 → 5.5 in v0.6.0), Haiku 4.5 for structured writers
 
-- **Status**: Accepted — amended 2026-10-24 (v0.6.0: chat tier → Sonnet 5.5)
+- **Status**: Accepted — amended 2026-10-24 (v0.6.0: chat tier → Sonnet 5.5) and 2026-12-13 (labeller → Haiku 5.5)
 - **Date**: 2026-05-09
 - **Related commit**: `e42810a`
 
@@ -11,6 +11,11 @@
 > not call Bedrock (template summary over Neptune aggregates). The Haiku 4.5
 > tier also serves the `/chat` follow-up generator. Sections below are the
 > original 2026-05-09 record.
+>
+> **2026-12-13 amendment** — `scripts/label_communities.py` moved to
+> `global.anthropic.claude-haiku-5-5` (effort `low`, no `temperature`). The
+> API's Haiku tier (8D writer, follow-ups) is unchanged on Haiku 4.5. Every
+> Claude model id the code uses is a `global.*` inference profile.
 
 ## Context
 
