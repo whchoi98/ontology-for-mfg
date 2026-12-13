@@ -8,6 +8,9 @@ CloudFront.
 **Live demo**: [https://mfg-ontology.whchoi.net](https://mfg-ontology.whchoi.net)
 (Cognito-protected — credentials via the project owner)
 
+**Current release**: v0.8.0 (2026-12-13) — UI redesign, readable graphs,
+maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
+
 ## What it does
 
 - **12 scenarios** (A–L) covering the manufacturing lifecycle: 의미 검색,
@@ -25,14 +28,25 @@ CloudFront.
 - **Agentic AI** — Claude Sonnet 5.5 on Bedrock `converse_stream` with
   tool-use across `search_semantic`, `neptune_query` (read-only gateway),
   `kb_retrieve`, `compliance_check`, `memory_save`; token-level SSE
-  streaming with persona-tuned follow-up question chips after every turn
-  (Haiku 4.5)
+  streaming, a stop button, and persona-tuned follow-up question chips
+  after every turn (Haiku 4.5)
 - **Guardrails** — Bedrock Guardrails (STANDARD tier, Korean-capable)
   screen every question before the model runs and every answer after it
   streams
 - **"Manny" floating chatbot** — bottom-right launcher on every page;
   opens as a popup window (Firefox / Safari) or in-page iframe modal
   (Chromium) targeting the chrome-less `/manny` route
+- **Readable knowledge graph** — the object a graph is about sits in the
+  middle, what points at it on the left and what it points at on the
+  right, one hop per layer; in a narrow pane a tree becomes an indented
+  list. Colour and shape of a node are its domain, the legend lists the
+  classes with counts, and relationship names appear on the edges in
+  focus. The ontology itself (22 classes, their registry relationships) is
+  a graph on the home page and `/schema`; `/objects/<class>` explores any
+  object with its 1-hop neighbourhood
+- **One design system** — graphite surfaces, one accent, three status
+  colours, IBM Plex Sans KR / Mono; component classes in
+  `web/app/globals.css`, rules in [`web/CLAUDE.md`](web/CLAUDE.md)
 - **PDF export** on chat / 8D / insights / spec / lane scenarios via a
   shared `web/lib/pdf-export.ts` helper
 
@@ -41,7 +55,7 @@ CloudFront.
 | Layer | Tech |
 |-------|------|
 | API | FastAPI 0.168 on Python 3.12 (`pyproject.toml` requires-python>=3.12) · sse-starlette · boto3 · PyJWT |
-| Web | Next.js 16 (App Router, standalone) · React 19 · Tailwind CSS 4 · Cytoscape.js |
+| Web | Next.js 16 (App Router, standalone) · React 19 · Tailwind CSS 4 (tokens in `@theme`) · Cytoscape.js · lucide-react · IBM Plex Sans KR / Mono (`next/font`) |
 | LLM | Bedrock Converse — Sonnet 5.5 (chat agent) + Haiku 4.5 (8D, follow-ups, codegraph) · Bedrock Guardrails |
 | Graph | Amazon Neptune 1.4.8.1 (openCypher, VPC-internal) |
 | Search | Amazon OpenSearch Serverless (VECTORSEARCH, k-NN HNSW) |
@@ -54,7 +68,7 @@ CloudFront.
 
 ```
 api/         FastAPI backend (12+ routers, ops console, SSE streams)
-web/         Next.js 16 App Router (12 scenarios, /manny popup, PDF export)
+web/         Next.js 16 App Router (12 scenarios, object explorer, schema graph, /manny popup, PDF export)
 ontology/    Graph contract registry (SSOT) + generated schema.ttl
 data/        Synthetic generators + standards loaders + schemas
 loader/      One-shot ECS loader image (schema → graph → search)
@@ -78,7 +92,11 @@ cd web && npm ci && npm run dev         # http://localhost:3000
 cd api && uvicorn api.main:app --reload  # http://localhost:8000
 make test                       # pytest suite
 cd web && npm test              # vitest
+cd web && npm run lint && ./node_modules/.bin/tsc --noEmit   # eslint + strict tsc
 ```
+
+Deploys go through `scripts/deploy.sh` (immutable `:<git sha>` image tags) —
+see [`docs/runbooks/deploy-production.md`](docs/runbooks/deploy-production.md).
 
 ## Documentation
 

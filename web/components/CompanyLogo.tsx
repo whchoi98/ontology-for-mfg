@@ -64,7 +64,7 @@ export function CompanyLogo() {
       onClick={cycle}
       title={`로고: ${preset.label} (클릭하여 다음 프리셋으로 변경)`}
       aria-label={`Cycle company logo, current: ${preset.label}`}
-      className="shrink-0 w-9 h-9 rounded-md bg-white/5 hover:bg-white/10 ring-1 ring-white/10 hover:ring-white/20 flex items-center justify-center overflow-hidden transition"
+      className="shrink-0 w-8 h-8 rounded-md border border-ink-700 bg-ink-900 hover:border-ink-600 flex items-center justify-center overflow-hidden transition-colors"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img

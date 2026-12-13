@@ -29,21 +29,12 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Bot, X } from 'lucide-react';
-import { useActivePersona } from '@/lib/persona-context';
 import { isMannyCloseMessage } from '@/lib/manny-bridge';
-import type { Persona } from '@/lib/types';
-
-const PERSONA_LABEL: Record<Persona, string> = {
-  buyer: '구매', engineer: 'R&D', quality: '품질', scm: 'SCM', plant: '생산',
-};
-
-const MFG_BRAND_GRADIENT = 'bg-linear-to-br/srgb from-accent-700 via-accent-600 to-accent-400';
 
 /** Named window target — reused across clicks instead of `_blank`. */
 const MANNY_WINDOW_NAME = 'manny';
 
 export default function FloatingChat() {
-  const { active } = useActivePersona();
   const [modalOpen, setModalOpen] = useState(false);
   // Mounted on first open, then only hidden — keeps the iframe's chat alive.
   const [modalMounted, setModalMounted] = useState(false);
@@ -115,17 +106,11 @@ export default function FloatingChat() {
       <button
         type="button"
         onClick={openMannyWindow}
-        className={`fixed bottom-6 right-6 z-40 w-16 h-16 rounded-full ${MFG_BRAND_GRADIENT} text-white shadow-2xl shadow-blue-900/50 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 ring-2 ring-white/20`}
-        title={`Manny — Hi-Tech 제조 AI 컨시어지 (새 창에서 열림 · ${PERSONA_LABEL[active]} 톤)`}
+        className="fixed bottom-6 right-6 z-40 w-11 h-11 rounded-full bg-ink-100 text-ink-950 shadow-[0_8px_24px_rgb(0_0_0/0.4)] flex items-center justify-center transition-colors hover:bg-white"
+        title="Manny"
         aria-label="Manny 챗봇 열기"
       >
-        <Bot className="w-7 h-7" strokeWidth={2.5} />
-        <span className="absolute -top-1 -right-1 text-[9px] font-bold bg-wow text-white rounded-full w-6 h-6 flex items-center justify-center border-2 border-accent-700 shadow-md">
-          AI
-        </span>
-        <span className="absolute -bottom-7 left-1/2 -translate-x-1/2 text-[10px] font-bold text-white bg-accent-700 px-2 py-0.5 rounded-md whitespace-nowrap shadow-md">
-          Manny
-        </span>
+        <Bot className="w-5 h-5" strokeWidth={1.5} aria-hidden />
       </button>
 
       {/* In-page iframe modal — used for Chromium browsers and as the
@@ -136,33 +121,30 @@ export default function FloatingChat() {
         <div
           hidden={!modalOpen}
           className={[
-            'fixed inset-0 z-50 items-center justify-center bg-black/40 backdrop-blur-xs',
+            'fixed inset-0 z-50 items-center justify-center bg-black/50',
             modalOpen ? 'flex' : 'hidden',
           ].join(' ')}
           onClick={() => setModalOpen(false)}
         >
+          {/* 480 × 760 (w-120 h-190) — the size of the popup window above. */}
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Manny 챗봇"
-            className="relative w-[480px] h-[760px] max-h-[90vh] bg-ink-900 border border-accent-500/40 rounded-lg shadow-2xl shadow-blue-900/60 overflow-hidden flex flex-col"
+            className="relative w-120 h-190 max-h-[90vh] bg-ink-900 border border-ink-700 rounded-xl shadow-[0_8px_24px_rgb(0_0_0/0.4)] overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-3 py-2 border-b border-accent-500/30 bg-linear-to-r/srgb from-accent-700/30 to-accent-600/15 shrink-0">
-              <div className="flex items-center gap-2">
-                <Bot className="w-4 h-4 text-accent-300" strokeWidth={2.5} />
-                <span className="text-xs font-bold text-ink-50">
-                  Manny <span className="text-[9px] font-mono text-accent-300">MFG AI</span>
-                </span>
-              </div>
+            {/* Window bar only — /manny inside the frame has the real header. */}
+            <div className="flex items-center justify-between h-10 pl-4 pr-1 border-b border-ink-700 bg-ink-900 shrink-0">
+              <span className="text-xs text-ink-400">Manny 챗봇</span>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 rounded-sm hover:bg-ink-800 text-ink-400 hover:text-ink-200"
+                className="w-8 h-8 flex items-center justify-center rounded-md text-ink-400 hover:bg-ink-800 hover:text-ink-100 transition-colors"
                 title="닫기 (ESC)"
                 aria-label="닫기"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.5} aria-hidden />
               </button>
             </div>
             <iframe

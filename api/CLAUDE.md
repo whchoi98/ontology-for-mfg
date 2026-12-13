@@ -152,7 +152,9 @@ api/
 - **`/healthz` reports failed routers** — a router that fails to import is
   logged with its traceback and listed in `_failed_routers`; `/healthz` then
   answers `503 {"status": "degraded", "failed_routers": [...]}` so the ALB
-  check fails and the ECS circuit breaker rolls the deploy back
+  check fails and the ECS circuit breaker rolls the deploy back. The same
+  handler answers `/api/healthz` (behind auth) for the web's validation
+  page — CloudFront routes only `/api/*` to the API
 
 ## Gotchas
 

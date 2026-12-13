@@ -1,89 +1,187 @@
 "use client";
-import { useState } from "react";
-import { GitBranch } from "lucide-react";
 
-const MFG_CLASSES = [
-  // BOM
-  { name: "Product",     group: "BOM",     desc: "완제품 — 최종 판매 단위 (LG 전자 TV/모니터 등)", color: "#60a5fa" },
-  { name: "Module",      group: "BOM",     desc: "제조 모듈 — 복수 Component 집합", color: "#34d399" },
-  { name: "Component",   group: "BOM",     desc: "부품 — 2,000+ 합성 SKU", color: "#fbbf24" },
-  { name: "RawMaterial", group: "BOM",     desc: "원자재 — Cu/Fe/Rare-earth 등 500+ 항목", color: "#a78bfa" },
-  // Supply
-  { name: "Manufacturer",    group: "Supply", desc: "제조사 — 완제품 생산 법인 (20개)", color: "#f472b6" },
-  { name: "Supplier",        group: "Supply", desc: "1차 협력사 — 직접 조달 (150개)", color: "#fb923c" },
-  { name: "SubSupplier",     group: "Supply", desc: "2차 협력사 — 간접 조달 (300개)", color: "#94a3b8" },
-  { name: "CustomerAccount", group: "Supply", desc: "OEM 고객 — B2B 납품 계정 (30개)", color: "#22d3ee" },
-  { name: "Plant",           group: "Supply", desc: "공장 — 4개국 12개 시설", color: "#0ea5e9" },
-  // Geo
-  { name: "Region",    group: "Geo", desc: "지역 — KR/CN/VN/MX/US/EU/JP 7개국", color: "#38bdf8" },
-  { name: "TradeLane", group: "Geo", desc: "운송 lane — 40개 SEA/AIR/RAIL/ROAD", color: "#14b8a6" },
-  // Standards
-  { name: "Standard",      group: "Standards", desc: "표준 — JEDEC/IPC/AEC-Q/IATF/ISO (80+)", color: "#facc15" },
-  { name: "Certification", group: "Standards", desc: "인증 — AEC-Q100/IATF/RoHS (200+)", color: "#34d399" },
-  { name: "Regulation",    group: "Standards", desc: "규제 — REACH/RoHS/PFAS/CBAM/IRA/USMCA (60+)", color: "#f87171" },
-  { name: "Substance",     group: "Standards", desc: "화학물질 — REACH SVHC 240+ 항목", color: "#c084fc" },
-  // Quality
-  { name: "QualityIncident", group: "Quality", desc: "품질 인시던트 — 100건 합성", color: "#fca5a5" },
-  { name: "EightDReport",    group: "Quality", desc: "8D 보고서 — 80건 합성", color: "#fdba74" },
-  { name: "RootCause",       group: "Quality", desc: "근본원인 — 200개 노드", color: "#d9f99d" },
-  // Ops/ESG
-  { name: "Telemetry",        group: "Ops/ESG", desc: "IoT 텔레메트리 — 5,000+ 데이터포인트", color: "#6ee7b7" },
-  { name: "MaintenanceEvent", group: "Ops/ESG", desc: "정비 이벤트 — 300건 합성", color: "#93c5fd" },
-  { name: "ESGIndicator",     group: "Ops/ESG", desc: "ESG 지표 — Scope 1/2/3 + 수자원 등 (120)", color: "#86efac" },
-  { name: "CarbonScope",      group: "Ops/ESG", desc: "탄소 Scope 집계 — 공장×분기 (36)", color: "#a5b4fc" },
-];
+import { useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, Search as SearchIcon } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { DomainGlyph } from "@/components/DomainGlyph";
+import { SchemaGraph } from "@/components/SchemaGraph";
+import {
+  CLASSES, DOMAINS, RELATIONS, RELATION_TYPES, TOTAL_EDGES, TOTAL_NODES,
+  classMeta, classesIn, domainOf, relationsOf,
+} from "@/lib/ontology-meta";
 
-const GROUPS = ["BOM", "Supply", "Geo", "Standards", "Quality", "Ops/ESG"];
+/** One relationship of the class in view: `TYPE` and the class at the other end. */
+function RelationRow({ type, other, onPick }: { type: string; other: string; onPick: (label: string) => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onPick(other)}
+        className="-mx-2 w-[calc(100%+1rem)] h-8 px-2 rounded-md flex items-center gap-2 text-left hover:bg-ink-800 transition-colors"
+      >
+        <span className="font-mono text-2xs text-ink-400 truncate">{type}</span>
+        <span className="ml-auto flex items-center gap-2 text-xs text-ink-100 shrink-0">
+          <DomainGlyph domain={domainOf(other)} />
+          {classMeta(other)?.ko ?? other}
+        </span>
+      </button>
+    </li>
+  );
+}
 
 export default function SchemaPage() {
   const [filter, setFilter] = useState("");
-  const filtered = filter
-    ? MFG_CLASSES.filter((c) => c.name.toLowerCase().includes(filter.toLowerCase()) || c.desc.includes(filter))
-    : MFG_CLASSES;
+  const [selected, setSelected] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+
+  // A pick from the list below brings the panel (and the graph) back into view.
+  const pickFromList = (label: string) => {
+    setSelected(label);
+    panelRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
+  const f = filter.trim().toLowerCase();
+  const matches = (label: string, ko: string, desc: string) =>
+    !f || label.toLowerCase().includes(f) || ko.toLowerCase().includes(f) || desc.toLowerCase().includes(f);
+  const visible = CLASSES.filter((c) => matches(c.label, c.ko, c.desc));
+
+  const meta = selected ? classMeta(selected) : undefined;
+  const relations = selected ? relationsOf(selected) : null;
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="h-14 border-b border-ink-700 bg-ink-900 flex items-center px-6">
-        <div className="text-xs text-ink-400">메타 · 온톨로지 스키마</div>
-        <span className="ml-3 text-[10px] text-ink-500">22 클래스 · 합성 Hi-Tech MFG</span>
-      </header>
-      <div className="flex-1 p-6">
-        <h1 className="text-2xl font-bold text-ink-50 mb-1 flex items-center gap-2">
-          <GitBranch className="w-6 h-6 text-accent-400" />
-          온톨로지 스키마 — 22 클래스
-        </h1>
-        <p className="text-sm text-ink-400 mb-6">
-          JEDEC / IPC / AEC-Q / IATF 16949 / ISO 9001 + REACH / RoHS / CBAM / IRA / USMCA 표준 매핑 기반
-        </p>
+      <PageHeader
+        title="온톨로지 스키마"
+        meta={`클래스 ${CLASSES.length}개, 관계 유형 ${RELATION_TYPES}개, 클래스 간 관계 ${RELATIONS.length}개 (ontology/registry.py)`}
+      />
 
-        <input
-          className="w-full max-w-md bg-ink-800 border border-ink-700 rounded-md px-3 py-2 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500 mb-6"
-          placeholder="클래스 필터..."
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
+      <div className="flex-1 mx-auto w-full max-w-7xl px-6 pt-6 pb-20">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <SchemaGraph selected={selected} onSelect={setSelected} height={600} />
 
-        {GROUPS.map((group) => {
-          const items = filtered.filter((c) => c.group === group);
+          {/* The class in view: what it is, how many nodes, what it connects to. */}
+          <aside ref={panelRef} className="card p-4 xl:h-[600px] overflow-y-auto scroll-mt-20" aria-live="polite">
+            {meta && relations ? (
+              <>
+                <div className="flex items-center gap-2 text-xs text-ink-400">
+                  <DomainGlyph domain={domainOf(meta.label)} />
+                  {domainOf(meta.label).ko}
+                </div>
+                <h2 className="mt-1 text-base font-medium text-ink-100">{meta.ko}</h2>
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="tag">{meta.label}</span>
+                  <span className="font-mono text-2xs text-ink-500">노드 {meta.count.toLocaleString()}개</span>
+                </div>
+                <p className="mt-3 text-xs leading-5 text-ink-400">{meta.desc}</p>
+
+                {relations.out.length > 0 && (
+                  <div className="mt-4">
+                    <div className="label mb-1">나가는 관계</div>
+                    <ul>
+                      {relations.out.map(([, type, target]) => (
+                        <RelationRow key={`${type}-${target}`} type={type} other={target} onPick={setSelected} />
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {relations.in.length > 0 && (
+                  <div className="mt-4">
+                    <div className="label mb-1">들어오는 관계</div>
+                    <ul>
+                      {relations.in.map(([source, type]) => (
+                        <RelationRow key={`${source}-${type}`} type={type} other={source} onPick={setSelected} />
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <Link href={`/objects/${meta.label}`} className="btn btn-secondary btn-sm mt-4 w-full">
+                  {meta.ko} 객체 탐색
+                  <ArrowRight strokeWidth={1.5} />
+                </Link>
+              </>
+            ) : (
+              <>
+                <h2 className="text-sm font-medium text-ink-100">클래스를 선택하세요</h2>
+                <p className="mt-2 text-xs leading-5 text-ink-400">
+                  그래프나 아래 목록에서 클래스를 누르면 설명과 관계를 표시합니다.
+                  색과 모양은 도메인을 나타내고, 화살표는 관계의 방향입니다.
+                </p>
+                <dl className="mt-4 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-ink-400">노드</dt>
+                    <dd className="font-mono text-ink-100">{TOTAL_NODES.toLocaleString()}</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-ink-400">관계</dt>
+                    <dd className="font-mono text-ink-100">{TOTAL_EDGES.toLocaleString()}</dd>
+                  </div>
+                </dl>
+                <p className="mt-4 text-xs leading-5 text-ink-500">
+                  수치는 합성 데이터셋 기준입니다
+                </p>
+              </>
+            )}
+          </aside>
+        </div>
+
+        <div className="mt-8 flex items-center gap-4">
+          <h2 className="label">클래스 목록</h2>
+          <div className="relative ml-auto w-full max-w-xs">
+            <SearchIcon
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-500"
+              strokeWidth={1.5}
+            />
+            <input
+              className="field pl-9"
+              placeholder="클래스 이름 또는 설명"
+              aria-label="클래스 필터"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {visible.length === 0 && (
+          <p className="mt-4 text-sm text-ink-500">일치하는 클래스가 없습니다</p>
+        )}
+
+        {DOMAINS.map((d) => {
+          const items = classesIn(d.id).filter((c) => visible.includes(c));
           if (items.length === 0) return null;
           return (
-            <div key={group} className="mb-6">
-              <div className="text-[10px] uppercase tracking-wider text-ink-500 font-semibold mb-2">{group}</div>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {items.map((cls) => (
-                  <div
-                    key={cls.name}
-                    className="rounded-lg border border-ink-700 bg-ink-900 p-4 hover:border-ink-600 transition"
-                    style={{ borderLeftColor: cls.color, borderLeftWidth: 3 }}
-                  >
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-sm font-bold text-ink-100 font-mono">{cls.name}</span>
-                    </div>
-                    <p className="text-xs text-ink-400 leading-relaxed">{cls.desc}</p>
-                  </div>
-                ))}
+            <section key={d.id} className="mt-4">
+              <div className="h-8 flex items-center gap-2 text-xs text-ink-400">
+                <DomainGlyph domain={d} />
+                {d.ko}
               </div>
-            </div>
+              <ul className="card overflow-hidden divide-y divide-ink-700">
+                {items.map((c) => {
+                  const on = selected === c.label;
+                  return (
+                    <li key={c.label}>
+                      <button
+                        type="button"
+                        onClick={() => pickFromList(c.label)}
+                        aria-pressed={on}
+                        className={[
+                          "w-full h-10 px-4 flex items-center gap-4 text-left transition-colors",
+                          on ? "bg-ink-800" : "hover:bg-ink-800/60",
+                        ].join(" ")}
+                      >
+                        <span className="w-28 shrink-0 text-sm text-ink-100 truncate">{c.ko}</span>
+                        <span className="w-36 shrink-0 font-mono text-2xs text-ink-400 truncate">{c.label}</span>
+                        <span className="min-w-0 flex-1 text-xs text-ink-400 truncate">{c.desc}</span>
+                        <span className="w-16 shrink-0 text-right font-mono text-2xs text-ink-400">
+                          {c.count.toLocaleString()}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           );
         })}
       </div>

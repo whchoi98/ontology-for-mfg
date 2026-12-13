@@ -10,9 +10,9 @@ chatbot.
 ```
 web/
 ├── app/                       Next.js App Router
-│   ├── page.tsx               Home (hero + 12-scenario card grid + 22-class object grid)
+│   ├── page.tsx               Home (scenario register + ontology schema graph + classes by domain)
 │   ├── layout.tsx             Server-side root layout — delegates chrome to LayoutShell
-│   ├── globals.css            Tailwind 4 entry: @import + @source list + @theme (brand/ink/accent/wow, font, pulse-soft) + .chat-markdown
+│   ├── globals.css            Tailwind 4 entry: @import + @source list + @theme (ink ramp, accent, ok/warn/bad, radius, easing) + component classes (.btn, .field, .card, .tag, .part-tag, …) + .chat-markdown
 │   ├── tailwind-v3-compat.css v3 look on v4: v3 palette, v3 text line-heights, Preflight border/placeholder/cursor
 │   ├── manny/                 Chat-only popup surface (loaded into FloatingChat's popup/iframe)
 │   ├── chat/                  B — Bedrock chat (SSE phase chips + markdown + PDF + follow-up chips)
@@ -30,21 +30,24 @@ web/
 │   ├── objects/[type]/        22-class explorer with 1-hop subgraph
 │   ├── ops/[area]/            ops console (ingest / guardrail / memory / eval / trace)
 │   ├── codegraph/             graphify code knowledge graph (iframe + fullscreen)
-│   ├── schema/                ontology schema visualization
+│   ├── schema/                class relationship graph (SchemaGraph) + class detail panel + class register
 │   ├── standards/             standards mapping table
 │   └── validation/            spec § 8.4 live validation against /api/ops/ingest
 ├── components/
 │   ├── LayoutShell.tsx        Client chrome dispatcher — hides chrome on /manny path
 │   ├── Sidebar.tsx            Navigation + persona awareness + AWS logo cycler
 │   ├── SidebarAuth.tsx        whoami chip + logout button
-│   ├── PersonaSwitch.tsx      Top-bar persona chip toggle
+│   ├── PersonaSwitch.tsx      Persona menu — floats over the right end of the page header row
 │   ├── FloatingChat.tsx       "Manny" launcher — UA-branching popup window vs iframe modal
 │   ├── CompanyLogo.tsx        4-preset logo cycler (localStorage-backed)
-│   ├── ScenarioHeader.tsx     Scenario A–L breadcrumb + tech sublabel
-│   ├── CytoscapeView.tsx      Hardened graph viewer (dedupe/dangling-edge guards)
+│   ├── PageHeader.tsx         The one 56px header row of every page (code tag · title · meta line · right slot)
+│   ├── ScenarioHeader.tsx     Thin wrapper over PageHeader for scenario pages (letter + title + pipeline line)
+│   ├── CytoscapeView.tsx      Hardened graph viewer (dedupe/dangling-edge guards) — domain colour + shape, layered layout around the anchors, hover focus, detail card; legend + zoom buttons in a strip under the canvas
+│   ├── SchemaGraph.tsx        The 22 classes and their registry relationships as a graph (home, /schema)
+│   ├── DomainGlyph.tsx        A domain's graph mark (shape + colour) as a 12px glyph
 │   ├── MarkdownView.tsx       react-markdown wrapper
 │   ├── AgentSteps.tsx         Live chat turn: progress notes → tool cards → answer (ADR-013)
-│   ├── KpiStrip.tsx           Top KPI row for /insights
+│   ├── KpiStrip.tsx           Row of figures (insights, rfm, esg, pdm, lane) — one column per figure
 │   ├── SCMMap.tsx             Lane map for /lane
 │   └── GuidedTour.tsx         Optional onboarding tour
 ├── lib/
@@ -57,6 +60,8 @@ web/
 │   ├── persona-context.tsx    useActivePersona() — drives 12 scenarios; follows `storage` events from other tabs / Manny
 │   ├── use-latest-request.ts  useLatestRequest() — "latest request wins" guard for the form pages
 │   ├── input-limits.ts        maxLength for free-text inputs — mirrors the API's Field(max_length) (contract-tested)
+│   ├── graph-layout.ts        layoutNeighbourhood() — pure geometry for an instance graph: anchors in the middle, incoming left / outgoing right; columns, stacked or outline by fit
+│   ├── ontology-meta.ts       22 classes (Korean name, domain, icon, node count), 5 domains (colour + shape), class relationships — mirrors the registry (contract-tested)
 │   ├── demo-plants.ts         Plant choices for K / L — real ids from data/synthetic/plants.py
 │   ├── pdf-export.ts          Reusable A4 export pipeline (jsPDF + html2canvas)
 │   └── types.ts               TradeLane, CytoscapeGraph, Persona, …
@@ -81,9 +86,80 @@ web/
   - Full-width by design: lane (map), objects/[type] (3-pane), codegraph
     (iframe), ops/[area]
   - Chrome-less by design: `/manny` (renders inside FloatingChat's popup/iframe)
-- **Dark theme** — `bg-ink-{900,800,700}` for surfaces, `text-ink-{50..500}`
-  for type, `text-accent-300/400` for emphasis. Avoid `bg-white` /
-  `text-neutral-*` (legacy)
+- **Design tokens** (`app/globals.css`) — the chrome is one graphite ramp,
+  one accent and three status colours:
+  - surfaces `bg-ink-975` (sidebar, graph canvas) · `bg-ink-950` (page) ·
+    `bg-ink-900` (card) · `bg-ink-800` (raised, hover, selected row);
+    hairline `border-ink-700`
+  - three text roles: `text-ink-100` primary, `text-ink-400` secondary,
+    `text-ink-500` muted
+  - `accent-*` marks selection, links and the focus ring — never a surface
+    or a button fill (the primary button is off-white: `btn btn-primary`)
+  - `ok` / `warn` / `bad` only where the colour is a state (`badge badge-ok`,
+    `notice notice-bad`)
+  - no Tailwind palette hues (`text-emerald-400`, `bg-violet-500/20`, …), no
+    gradients, glows, coloured shadows, emoji, `uppercase` + tracking labels,
+    `italic`, weights above `font-medium` (600 is for the wordmark and
+    markdown headings). Hue belongs to the graph and the lane map
+  - compose pages from the component classes: `btn btn-primary|secondary|
+    ghost|danger` (+ `btn-sm`), `field`, `card`, `label`, `tag`, `badge`,
+    `chip`, `notice`, `pop-in`. Sizes sit on the 4px grid; `text-2xs` (11px)
+    is the smallest step; radius is by role (`rounded-sm` tag, `-md`
+    control, `-lg` card, `-xl` panel)
+  - fonts: IBM Plex Sans KR (`--font-ui`) and IBM Plex Mono (`--font-code`)
+    via `next/font` in `layout.tsx`; ids, counts and pipeline lines are mono
+  - motion: `transition-colors` / `transition-opacity` only (never
+    `transition-all`), one easing (set in `@theme`); `animate-pulse-soft`
+    only on something live (a stream in progress)
+- **The part tag** — `part-tag` (mono chip with a punched hole) is worn by
+  entity ids and standard codes, and by nothing else. It is the one
+  signature detail of this UI
+- **One header row** — every page starts with `PageHeader` (or
+  `ScenarioHeader`); don't repeat the title as an in-page `<h1>`.
+  `LayoutShell` floats the guide button and the persona switch over the
+  right end of that row (`PageHeader` reserves `pr-72` for them), so there
+  is no separate global top bar
+- **Ontology metadata** — class names, descriptions, icons, counts and the
+  class relationships come from `lib/ontology-meta.ts`; don't keep per-page
+  copies. `tests/integration/test_web_ontology_meta.py` ties it to
+  `ontology/registry.py` and the generated dataset
+- **Graph encoding** — a node's colour and shape are its domain (5 domains:
+  BOM, supply chain, standards, quality, operations), from
+  `lib/ontology-meta.ts`. Colour alone never carries the class: the legend
+  lists the classes in the graph with counts, labels are always on, and
+  shape separates the two hues that deuteranopia merges (magenta / aqua).
+  Edge labels show only on the edges in focus (hover, tap, legend row).
+  Pass `detail={false}` where the page has its own inspector, `anchorIds`
+  for the object the graph is about, `height="100%"` to fill a sized parent
+- **Graph layout** — an instance graph is laid out by
+  `lib/graph-layout.ts`, not on a ring: the anchors in the middle, what
+  points at them on the left, what they point at on the right, one hop per
+  layer, so every label has a line of its own and reads at the canvas
+  scale ("columns"; a long layer wraps into several lines). Where that is
+  too wide (the price / substitute side pane) a tree becomes an indented
+  list, one node per row ("outline"), and any other graph gets its labels
+  under the nodes ("stacked"). Every plan is laid out and the one that fits
+  at the largest scale wins; columns win a near tie. An edge never runs
+  through a node it doesn't belong to: an edge to a node behind another
+  line of its layer, and every outline edge, is drawn at right angles
+  (cytoscape `taxi`) along a lane the layout keeps free. The plan is
+  recomputed when the canvas resizes, until the user pans, zooms or drags —
+  then the view is theirs. Only the schema graph (`SchemaGraph`, every node
+  carries `_ring`) is concentric. Nothing sits on the canvas but the detail
+  card: the legend, the hint and the zoom buttons are a strip under it
+- **`taxi-turn` is measured from the edge of the node** — and if the turn
+  does not fall between the two nodes (with `taxi-turn-min-distance` to
+  spare) cytoscape silently draws an L through the target's column instead.
+  Derive the turn from the node sizes (`OUTLINE_STUB - NODE_HALF`), don't
+  type a centre-to-centre distance
+- **Cytoscape owns its container's `position`** — it adds an unlayered
+  `position: relative` rule to the container, which beats Tailwind's
+  layered `absolute`. Size the container with `h-full w-full` inside a
+  wrapper you position yourself (a zero-height canvas is the symptom)
+- **The chat launcher owns the bottom-right corner** — `FloatingChat` is
+  `fixed bottom-6 right-6` on every page. Wide pages end with `pb-20`;
+  viewport-height pages (objects, price, substitute) pad the pane that
+  holds that corner. Don't put a control or the last line of content there
 - **Persona context** — single `useActivePersona()` provides `active` +
   `setActive` + `ownSwitches`. Per-persona route variants were removed in
   v0.5.2 — persona is a runtime concern, not a routing one. `/manny`
@@ -164,12 +240,12 @@ web/
 - **PDF export** — Always go through `lib/pdf-export.ts`. Pass section
   arrays with `accentColor` for category color-coding. Don't inline jsPDF
 - **Chrome dispatch** — `LayoutShell` is the single source of truth for
-  whether sidebar / top bar / FloatingChat render. New chrome-less routes
+  whether sidebar / global controls / FloatingChat render. New chrome-less routes
   go in its `isPopup` branch.
 - **Sidebar IA**:
   - 시나리오 (Scenarios) — A–L
-  - 메타 (Ontology) — schema · standards · validation · 코드 지식 그래프
-  - 객체 탐색 (Knowledge Graph) — 22 classes grouped 5-way
+  - 온톨로지 (Ontology) — schema · standards · validation · 코드 지식 그래프
+  - 객체 탐색 (Knowledge Graph) — 22 classes, generated from `lib/ontology-meta.ts`
   - 파이프라인 (Ops) — 5 ops areas
 
 ## Gotchas
@@ -235,7 +311,9 @@ web/
   only set a font size, e.g. `text-[10px]` inside `text-xs`), and the v3
   Preflight defaults: border `gray-200`, placeholder `gray-400`,
   `cursor: pointer` on buttons. Remove a block only when deliberately adopting
-  the v4 default.
+  the v4 default. `globals.css` `@layer base` overrides two of them on
+  purpose: a bare `border` is the `ink-700` hairline and a placeholder is
+  `ink-500`.
 - **v4 class-name gotchas** — gradients use `bg-linear-to-*/srgb` (bare
   `bg-linear-to-*` interpolates in OKLab, unlike v3). v3's `rounded` /
   `shadow` / `blur` / `outline-none` / `ring` are spelled `rounded-sm` /

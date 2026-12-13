@@ -132,7 +132,9 @@ def spec_match(req: SpecRequest = Body(...)) -> dict:
                 }
             }
         )
-        for std in c.get("shared_standards") or []:
+        # Synthetic candidates carry `shared_standards`; real ones are OpenSearch
+        # documents, whose field is `standards`.
+        for std in c.get("shared_standards") or c.get("standards") or []:
             std_id = f"STD-{std}"
             if std_id not in seen_std_ids:
                 nodes.append(

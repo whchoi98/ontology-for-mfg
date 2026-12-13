@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Download, FileText, RotateCcw, Square } from "lucide-react";
+import { AlertTriangle, Check, Download, FileText, RotateCcw, Square } from "lucide-react";
 import { chatStream } from "@/lib/api-client";
-import { type AgentStep, answerText, applyStepEvent } from "@/lib/agent-steps";
+import { type AgentStep, type ToolStatus, type ToolStep, answerText, applyStepEvent } from "@/lib/agent-steps";
 import { type ChatTurn, historyFrom, isCompleteStop } from "@/lib/chat-history";
 import { CHAT_MSG_MAX } from "@/lib/input-limits";
 import { exportToPdf } from "@/lib/pdf-export";
@@ -42,14 +42,6 @@ const CHAT_SAMPLES: Sample[] = [
   { label: "REACH-SVHC 위반 위험 부품 100개",                      persona: "quality" },
 ];
 
-const PERSONA_TONE: Record<Persona, string> = {
-  buyer:    "border-blue-500/40    bg-blue-500/10    text-blue-200",
-  engineer: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  quality:  "border-amber-500/40   bg-amber-500/10   text-amber-200",
-  scm:      "border-rose-500/40    bg-rose-500/10    text-rose-200",
-  plant:    "border-violet-500/40  bg-violet-500/10  text-violet-200",
-};
-
 const PERSONA_LABEL: Record<Persona, string> = {
   buyer:    "Buyer 구매",
   engineer: "Engineer R&D",
@@ -58,25 +50,38 @@ const PERSONA_LABEL: Record<Persona, string> = {
   plant:    "Plant 생산",
 };
 
-// Phase chip palette — guardrail bookends + bedrock + per-tool stages.
-// Unknown phases (e.g. dynamic tool names) fall through to slate.
-const PHASE_META: Record<string, { label: string; tone: string }> = {
-  "guardrail":     { label: "입력 가드레일",   tone: "border-rose-500/40   bg-rose-500/10   text-rose-200" },
-  "guardrail-out": { label: "응답 가드레일",   tone: "border-rose-500/40   bg-rose-500/10   text-rose-200" },
-  "bedrock":       { label: "Sonnet 5.5 추론", tone: "border-orange-500/40 bg-orange-500/10 text-orange-200" },
-  "tool_use":      { label: "도구 사용",        tone: "border-cyan-500/40   bg-cyan-500/10   text-cyan-200" },
+// Phase chip labels — guardrail bookends + bedrock + per-tool stages. Unknown
+// phases (e.g. dynamic tool names) show their own name.
+const PHASE_LABEL: Record<string, string> = {
+  "guardrail":     "입력 가드레일",
+  "guardrail-out": "응답 가드레일",
+  "bedrock":       "Sonnet 5.5 추론",
+  "tool_use":      "도구 사용",
 };
 
-function phaseToneFor(name: string): { label: string; tone: string } {
-  if (PHASE_META[name]) return PHASE_META[name];
-  if (name.startsWith("tool:")) {
-    return { label: name.replace("tool:", "🔧 "), tone: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200" };
-  }
-  return { label: name, tone: "border-slate-500/40 bg-slate-500/10 text-slate-200" };
+function phaseLabel(name: string): string {
+  if (PHASE_LABEL[name]) return PHASE_LABEL[name];
+  return name.startsWith("tool:") ? name.replace("tool:", "") : name;
 }
+
+// Tool log status. Only a failed call takes a colour; a running one gets the live dot.
+const TOOL_STATUS: Record<ToolStatus, { label: string; className: string }> = {
+  running: { label: "실행 중", className: "badge" },
+  done:    { label: "완료",    className: "badge" },
+  error:   { label: "오류",    className: "badge badge-bad" },
+};
 
 function newSessionId(persona: Persona): string {
   return `mfg_${persona}_${(globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36))}`;
+}
+
+/** Status of each logged call, read from the tool steps of the same turn —
+ *  lib/agent-steps keeps them in call order and skips a call without a name. */
+function toolLogStatuses(toolLog: { tool: string }[], turn: ChatMessage | undefined): (ToolStatus | undefined)[] {
+  const steps = (turn?.role === "assistant" ? turn.steps ?? [] : [])
+    .filter((st): st is ToolStep => st.kind === "tool");
+  let at = 0;
+  return toolLog.map((t) => (t.tool ? steps[at++]?.status : undefined));
 }
 
 /** Apply `patch` to the trailing assistant placeholder (no-op otherwise). */
@@ -241,9 +246,10 @@ export default function ChatPage() {
       } else if (ev.type === "tool_result") {
         // Update last phase chip's detail with concise result hint
         const result = ev.result;
-        const hint = typeof result === "object" && result !== null
-          ? `${Object.keys(result).slice(0, 3).join(",")} ✓`
-          : "✓";
+        const keys = typeof result === "object" && result !== null
+          ? Object.keys(result).slice(0, 3).join(", ")
+          : "";
+        const hint = keys || "완료";
         setPhases((p) => {
           if (p.length === 0) return p;
           const last = p[p.length - 1];
@@ -289,7 +295,7 @@ export default function ChatPage() {
     messages.forEach((m, i) => {
       lines.push(`## ${i + 1}. ${m.role === "user" ? "사용자" : "에이전트"}`);
       lines.push("");
-      lines.push(m.text || (m.error ? `> ⚠️ ${m.error}` : m.stopped ? "" : "_(빈 메시지)_"));
+      lines.push(m.text || (m.error ? `> 오류: ${m.error}` : m.stopped ? "" : "(빈 메시지)"));
       lines.push("");
       if (m.stopped) {
         lines.push("_(사용자가 응답을 중단함)_");
@@ -363,6 +369,8 @@ export default function ChatPage() {
 
   const contextPairs = historyFrom(messages).length / 2;
 
+  const toolStatuses = toolLogStatuses(toolLog, messages[messages.length - 1]);
+
   return (
     <div className="min-h-screen flex flex-col">
       <ScenarioHeader
@@ -373,118 +381,120 @@ export default function ChatPage() {
 
       <div className="flex-1 mx-auto max-w-7xl w-full px-6 py-6 grid lg:grid-cols-[1fr_360px] gap-6">
         {/* ═══ Left: chat column ═══ */}
-        <section className="flex flex-col h-[calc(100vh-160px)]">
-          <div className="flex items-start gap-3">
-            <div className="flex-1">
-              <h1 className="text-2xl font-bold text-ink-50">시나리오 B · 대화형 에이전트</h1>
-              <p className="text-sm text-ink-400 mb-4">
-                Bedrock Converse tool-use (Sonnet 5.5) — 이전 대화를 맥락으로 이어서 답합니다. 우측 패널에 도구 호출이 실시간 표시됩니다.
-              </p>
-            </div>
+        <section className="flex flex-col gap-4 h-[calc(100vh-160px)]">
+          <div className="flex items-center gap-3 min-h-8">
+            <p className="flex-1 min-w-0 text-sm text-ink-400">
+              이전 대화를 맥락으로 이어서 답합니다. 우측 패널에 도구 호출이 실시간 표시됩니다.
+            </p>
             {messages.length > 0 && (
-              <div className="flex items-center gap-2 mt-1">
+              <div className="shrink-0 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={resetConversation}
-                  className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md border border-ink-700 text-ink-300 hover:border-accent-500 hover:text-accent-300 transition"
+                  className="btn btn-secondary btn-sm"
                   title="대화 맥락을 지우고 새로 시작"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" /> 새 대화
+                  <RotateCcw strokeWidth={1.5} aria-hidden /> 새 대화
                 </button>
                 <button
                   type="button"
                   onClick={downloadMarkdown}
-                  className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md border border-ink-700 text-ink-300 hover:border-accent-500 hover:text-accent-300 transition"
+                  className="btn btn-secondary btn-sm"
                   title="대화 기록을 .md 파일로 다운로드"
                 >
-                  <FileText className="w-3.5 h-3.5" /> MD
+                  <FileText strokeWidth={1.5} aria-hidden /> MD
                 </button>
                 <button
                   type="button"
                   onClick={downloadPdf}
                   disabled={exporting}
-                  className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md border border-ink-700 text-ink-300 hover:border-accent-500 hover:text-accent-300 transition disabled:opacity-50"
+                  className="btn btn-secondary btn-sm"
                   title="대화 기록을 .pdf 파일로 다운로드"
                 >
-                  <Download className="w-3.5 h-3.5" /> PDF
+                  <Download strokeWidth={1.5} aria-hidden /> PDF
                 </button>
               </div>
             )}
           </div>
 
           {exportError && (
-            <div role="alert" className="mb-3 p-2.5 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-xs">
+            <div role="alert" className="notice notice-bad">
               {exportError}
             </div>
           )}
 
           {/* Input form — pinned to top so layout matches search/insights pages */}
-          <form
-            onSubmit={(e) => { e.preventDefault(); sendMessage(input); }}
-            className="flex gap-2 mb-3"
-          >
-            <input
-              ref={inputRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              disabled={streaming}
-              maxLength={CHAT_MSG_MAX}
-              aria-label="에이전트에게 보낼 질문"
-              placeholder={`${PERSONA_LABEL[active]} 페르소나로 질문하기...`}
-              className="flex-1 rounded-lg border border-ink-700 bg-ink-900 px-4 py-2 text-sm text-ink-100 outline-hidden focus:ring-2 focus:ring-accent-500 placeholder:text-ink-500 disabled:opacity-50"
-            />
-            {/* Distinct keys: without them React reuses the one <button> and flips its type to
-                "submit" inside the click, so the browser would submit the form on 「중단」. */}
-            {streaming ? (
-              <button
-                key="stop"
-                type="button"
-                onClick={stopStream}
-                title="응답 생성을 중단합니다. 지금까지 받은 내용은 남습니다."
-                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg border border-red-500/40 bg-red-500/10 text-red-200 font-semibold hover:bg-red-500/20 transition"
-              >
-                <Square className="w-3.5 h-3.5" aria-hidden /> 중단
-              </button>
-            ) : (
-              <button
-                key="send"
-                type="submit"
-                disabled={!input.trim()}
-                className="px-5 py-2 rounded-lg bg-accent-500 text-ink-950 font-semibold disabled:bg-ink-700 disabled:text-ink-400 hover:bg-accent-400 transition"
-              >
-                전송
-              </button>
+          <div>
+            <form
+              onSubmit={(e) => { e.preventDefault(); sendMessage(input); }}
+              className="flex gap-2"
+            >
+              <input
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                disabled={streaming}
+                maxLength={CHAT_MSG_MAX}
+                aria-label="에이전트에게 보낼 질문"
+                placeholder={`${PERSONA_LABEL[active]} 페르소나로 질문하기`}
+                className="field flex-1 min-w-0"
+              />
+              {/* Distinct keys: without them React reuses the one <button> and flips its type to
+                  "submit" inside the click, so the browser would submit the form on 「중단」. */}
+              {streaming ? (
+                <button
+                  key="stop"
+                  type="button"
+                  onClick={stopStream}
+                  title="응답 생성을 중단합니다. 지금까지 받은 내용은 남습니다."
+                  className="btn btn-danger"
+                >
+                  <Square strokeWidth={1.5} aria-hidden /> 중단
+                </button>
+              ) : (
+                <button
+                  key="send"
+                  type="submit"
+                  disabled={!input.trim()}
+                  className="btn btn-primary"
+                >
+                  전송
+                </button>
+              )}
+            </form>
+            {contextPairs > 0 && (
+              <p className="mt-2 text-2xs text-ink-500" data-testid="chat-context-hint">
+                이전 대화 {contextPairs}개를 맥락으로 이어서 답합니다 · 「새 대화」로 초기화
+              </p>
             )}
-          </form>
-          {contextPairs > 0 && (
-            <p className="-mt-1 mb-3 text-[11px] text-ink-500" data-testid="chat-context-hint">
-              이전 대화 {contextPairs}개를 맥락으로 이어서 답합니다 · 「새 대화」로 초기화
-            </p>
-          )}
+          </div>
 
           {/* Streaming phase strip */}
           {(streaming || phases.length > 0) && (
-            <div className="mb-4 rounded-lg border border-ink-700 bg-ink-900 p-3">
-              <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-2">
-                <span className={`inline-block w-1.5 h-1.5 rounded-full ${streaming ? "bg-orange-500 animate-pulse-soft" : "bg-ink-500"}`} />
-                {streaming ? "에이전트 진행 중" : "에이전트 단계"} — {phases.length}단계
+            <div className="card p-4">
+              <div className="mb-2 flex items-center gap-2 text-xs text-ink-400">
+                <span>{streaming ? "에이전트 진행 중" : "에이전트 단계"}</span>
+                <span className="font-mono text-2xs text-ink-500">{phases.length}단계</span>
               </div>
               <ol className="flex flex-wrap items-center gap-2">
                 {phases.map((p, i) => {
-                  const meta = phaseToneFor(p.name);
+                  // Phases arrive as they start, so the last one is the one running.
+                  const live = streaming && i === phases.length - 1;
                   return (
-                    <li
-                      key={i}
-                      className={`flex items-center gap-1.5 text-[11px] font-mono px-2 py-1 rounded-sm border ${meta.tone}`}
-                    >
-                      <span className="text-[9px] opacity-60">{i + 1}.</span>
-                      <span className="font-semibold">{meta.label}</span>
-                      {p.detail && <span className="opacity-70">— {p.detail}</span>}
+                    <li key={i} className="tag max-w-full">
+                      {live ? (
+                        <span className="live-dot" aria-hidden />
+                      ) : (
+                        <Check className="w-3 h-3 shrink-0 text-ink-500" strokeWidth={1.5} aria-hidden />
+                      )}
+                      <span className="text-ink-500">{i + 1}</span>
+                      <span className="text-ink-100">{phaseLabel(p.name)}</span>
+                      {p.detail && <span className="min-w-0 truncate">{p.detail}</span>}
                     </li>
                   );
                 })}
                 {streaming && (
-                  <li className="text-[11px] font-mono px-2 py-1 rounded-sm border border-ink-700 bg-ink-800/50 text-ink-400 animate-pulse-soft">
+                  <li className="tag text-ink-500">
                     다음 단계…
                   </li>
                 )}
@@ -494,10 +504,8 @@ export default function ChatPage() {
 
           {/* Suggested prompts — visible only on empty state */}
           {messages.length === 0 && (
-            <div className="mb-5">
-              <div className="text-xs uppercase tracking-wider text-ink-400 font-semibold mb-2">
-                추천 질문 — 클릭하면 바로 전송됩니다
-              </div>
+            <div>
+              <div className="label mb-2">추천 질문</div>
               <div className="grid sm:grid-cols-2 gap-2">
                 {CHAT_SAMPLES.map((p, i) => (
                   <button
@@ -505,14 +513,10 @@ export default function ChatPage() {
                     type="button"
                     disabled={streaming}
                     onClick={() => sendSample(p)}
-                    className="group flex items-start gap-2 text-left px-3 py-2.5 rounded-lg border border-ink-700 bg-ink-900 hover:border-accent-500/60 hover:bg-ink-800 transition disabled:opacity-50"
+                    className="chip"
                   >
-                    <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-sm border shrink-0 mt-0.5 ${PERSONA_TONE[p.persona]}`}>
-                      {PERSONA_LABEL[p.persona]}
-                    </span>
-                    <span className="text-sm text-ink-200 leading-relaxed group-hover:text-accent-200">
-                      {p.label}
-                    </span>
+                    <span className="flex-1 min-w-0">{p.label}</span>
+                    <span className="tag">{PERSONA_LABEL[p.persona]}</span>
                   </button>
                 ))}
               </div>
@@ -526,32 +530,30 @@ export default function ChatPage() {
             aria-live="polite"
             aria-busy={streaming}
             aria-label="대화 내용"
-            className="flex-1 overflow-y-auto space-y-4 pr-2"
+            className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-2"
           >
             {messages.map((m, i) => (
               <div
                 key={i}
-                className={`p-3 rounded-lg ${
-                  m.role === "user"
-                    ? "bg-accent-500/10 border border-accent-500/30 ml-12"
-                    : "bg-ink-800 border border-ink-700 mr-12"
+                className={`p-4 rounded-lg border border-ink-700 ${
+                  m.role === "user" ? "ml-12 bg-ink-800" : "mr-12 bg-ink-900"
                 }`}
               >
-                <div className="text-xs font-semibold mb-1 text-ink-400">
+                <div className="label mb-2">
                   {m.role === "user" ? "사용자" : "에이전트"}
                 </div>
                 {m.role === "user"
                   ? <p className="text-sm whitespace-pre-wrap leading-relaxed text-ink-100">{m.text}</p>
                   : <AgentSteps steps={m.steps ?? []} streaming={streaming && !m.error && i === messages.length - 1} />}
                 {m.error && (
-                  <div role="alert" className="mt-2 flex items-start gap-1.5 text-xs rounded-sm border border-red-500/30 bg-red-500/10 text-red-300 px-2.5 py-1.5 whitespace-pre-wrap">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <div role="alert" className="notice notice-bad mt-2 flex items-start gap-2 whitespace-pre-wrap">
+                    <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden />
                     <span>{m.error}</span>
                   </div>
                 )}
                 {m.stopped && (
-                  <div data-testid="chat-stopped" className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-400">
-                    <Square className="w-3 h-3 shrink-0" aria-hidden />
+                  <div data-testid="chat-stopped" className="mt-2 flex items-center gap-2 text-xs text-ink-500">
+                    <Square className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden />
                     <span>중단됨 (이후 질문의 맥락에서 제외)</span>
                   </div>
                 )}
@@ -561,17 +563,15 @@ export default function ChatPage() {
             {/* Suggested follow-up chips — only after the stream completes and
                 the model returned 1–3 items. Click sends as the next turn. */}
             {!streaming && followups.length > 0 && (
-              <div className="mr-12 pl-1">
-                <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2">
-                  이어서 물어볼 만한 질문
-                </div>
-                <div className="flex flex-wrap gap-2">
+              <div className="mr-12">
+                <div className="label mb-2">이어서 물어볼 만한 질문</div>
+                <div className="grid sm:grid-cols-2 gap-2">
                   {followups.map((q, i) => (
                     <button
                       key={i}
                       type="button"
                       onClick={() => sendMessage(q)}
-                      className="text-left text-xs px-3 py-1.5 rounded-full border border-accent-500/40 bg-accent-500/10 text-accent-200 hover:border-accent-400 hover:bg-accent-500/20 transition"
+                      className="chip"
                     >
                       {q}
                     </button>
@@ -583,23 +583,33 @@ export default function ChatPage() {
         </section>
 
         {/* ═══ Right: tool log ═══ */}
-        <aside className="border-l border-ink-700 pl-4 lg:h-[calc(100vh-160px)] lg:overflow-y-auto">
-          <h2 className="text-sm font-semibold mb-3 text-ink-100">도구 호출 로그</h2>
+        <aside className="card p-4 lg:h-[calc(100vh-160px)] lg:overflow-y-auto">
+          <h2 className="text-sm font-medium mb-3 text-ink-100">도구 호출 로그</h2>
           {toolLog.length === 0 && (
-            <p className="text-xs text-ink-500 italic">아직 도구 호출이 없습니다.</p>
+            <p className="text-xs text-ink-500">아직 도구 호출이 없습니다.</p>
           )}
-          <ul className="space-y-2">
-            {toolLog.map((t, i) => (
-              <li
-                key={i}
-                className="p-2 rounded-sm border border-ink-700 bg-ink-900"
-              >
-                <div className="font-mono text-xs text-accent-300">{t.tool}</div>
-                <pre className="text-xs text-ink-400 overflow-x-auto whitespace-pre-wrap break-all mt-1">
-                  {JSON.stringify(t.input, null, 2)}
-                </pre>
-              </li>
-            ))}
+          <ul>
+            {toolLog.map((t, i) => {
+              const status = toolStatuses[i];
+              return (
+                <li key={i} className="py-3 border-t border-ink-700 first:border-t-0 first:pt-0 last:pb-0">
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 min-w-0 truncate font-mono text-xs text-ink-100">{t.tool}</span>
+                    {status && (
+                      <span className={TOOL_STATUS[status].className}>
+                        {status === "running" && (
+                          <span className="live-dot" aria-hidden />
+                        )}
+                        {TOOL_STATUS[status].label}
+                      </span>
+                    )}
+                  </div>
+                  <pre className="mt-2 font-mono text-2xs text-ink-400 overflow-x-auto whitespace-pre-wrap break-all">
+                    {JSON.stringify(t.input, null, 2)}
+                  </pre>
+                </li>
+              );
+            })}
           </ul>
         </aside>
       </div>

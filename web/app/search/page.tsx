@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Search as SearchIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, Search as SearchIcon } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { SEARCH_QUERY_MAX } from "@/lib/input-limits";
 import { CytoscapeView } from "@/components/CytoscapeView";
@@ -11,6 +11,9 @@ import type { Persona } from "@/lib/types";
 
 type Sample = { label: string; persona: Persona };
 
+// Tall enough for a neighbourhood, short enough to stay whole under the header.
+const GRAPH_HEIGHT = "min(600px, calc(100vh - 12rem))";
+
 const SEARCH_SAMPLES: Sample[] = [
   { label: "차량용 -40°C 보장 BGA 패키지",                         persona: "engineer" },
   { label: "AEC-Q100 Grade 2 + ISO 26262 ASIL-B 부품",            persona: "engineer" },
@@ -19,14 +22,6 @@ const SEARCH_SAMPLES: Sample[] = [
   { label: "MX 공장 lead time 14일 이내 부품",                     persona: "buyer" },
   { label: "FC-BGA Gen5 신뢰성 시험 통과 부품",                    persona: "engineer" },
 ];
-
-const PERSONA_TONE: Record<Persona, string> = {
-  buyer:    "border-blue-500/40    bg-blue-500/10    text-blue-200",
-  engineer: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  quality:  "border-amber-500/40   bg-amber-500/10   text-amber-200",
-  scm:      "border-rose-500/40    bg-rose-500/10    text-rose-200",
-  plant:    "border-violet-500/40  bg-violet-500/10  text-violet-200",
-};
 
 const PERSONA_LABEL: Record<Persona, string> = {
   buyer:    "Buyer 구매",
@@ -37,13 +32,7 @@ const PERSONA_LABEL: Record<Persona, string> = {
 };
 
 // Phase chips for search pipeline visualization (frontend simulation)
-interface PhaseChip { name: string; label: string; tone: string; }
-const PHASE_TONES: Record<string, string> = {
-  bm25:    "border-blue-500/40    bg-blue-500/10    text-blue-200",
-  knn:     "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  rrf:     "border-amber-500/40   bg-amber-500/10   text-amber-200",
-  neptune: "border-violet-500/40  bg-violet-500/10  text-violet-200",
-};
+interface PhaseChip { name: string; label: string; }
 
 function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -52,6 +41,8 @@ export default function SearchPage() {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Record<string, unknown>[]>([]);
   const [graph, setGraph] = useState<CytoscapeGraph>({ nodes: [], edges: [] });
+  // The graph is the neighbourhood of the top hits, so they are its roots.
+  const hitIds = useMemo(() => hits.map((h) => String(h.id ?? "")).filter(Boolean), [hits]);
   const [loading, setLoading] = useState(false);
   const [phases, setPhases] = useState<PhaseChip[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -81,18 +72,18 @@ export default function SearchPage() {
       // `await pending` below still throws into this try's catch.
       const pending = api.search(query, persona);
       pending.catch(() => {});
-      setPhases([{ name: "bm25", label: "BM25 (Nori 한글)", tone: PHASE_TONES.bm25 }]);
+      setPhases([{ name: "bm25", label: "BM25 (Nori 한글)" }]);
       await sleep(150);
       if (!current()) return;
-      setPhases((p) => [...p, { name: "knn", label: "Titan v2 KNN", tone: PHASE_TONES.knn }]);
+      setPhases((p) => [...p, { name: "knn", label: "Titan v2 KNN" }]);
       await sleep(150);
       if (!current()) return;
-      setPhases((p) => [...p, { name: "rrf", label: "RRF fusion", tone: PHASE_TONES.rrf }]);
+      setPhases((p) => [...p, { name: "rrf", label: "RRF fusion" }]);
 
       const r = await pending;
       if (!current()) return;
       setHits((r.hits ?? []) as Record<string, unknown>[]);
-      setPhases((p) => [...p, { name: "neptune", label: "Neptune subgraph", tone: PHASE_TONES.neptune }]);
+      setPhases((p) => [...p, { name: "neptune", label: "Neptune subgraph" }]);
       setGraph((r.subgraph ?? { nodes: [], edges: [] }) as CytoscapeGraph);
     } catch (e) {
       if (current()) {
@@ -111,16 +102,11 @@ export default function SearchPage() {
     <div className="min-h-screen flex flex-col">
       <ScenarioHeader scenario="A" title="의미 검색" tech="자연어 → BM25 (Nori 한글) + Titan v2 KNN 하이브리드 + RRF fusion → Neptune 1-hop 그래프" />
 
-      <div className="flex-1 mx-auto w-full max-w-7xl px-6 py-6 grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div className="flex-1 mx-auto w-full max-w-7xl px-6 pt-6 pb-20 grid grid-cols-1 xl:grid-cols-2 gap-6">
         <div>
-          <h1 className="text-2xl font-bold text-ink-50 mb-1">의미 검색</h1>
-          <p className="text-sm text-ink-400 mb-4">자연어 → BM25 + Titan v2 KNN 하이브리드 (RRF) → 1-hop 그래프</p>
-
           {hits.length === 0 && (
-            <div className="mb-5">
-              <div className="text-xs uppercase tracking-wider text-ink-400 font-semibold mb-2">
-                추천 질문 — 클릭하면 바로 전송됩니다
-              </div>
+            <div className="mb-6">
+              <div className="label mb-2">추천 질문</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {SEARCH_SAMPLES.map((p, i) => (
                   <button
@@ -128,14 +114,10 @@ export default function SearchPage() {
                     type="button"
                     disabled={loading}
                     onClick={() => { setActive(p.persona); setQ(p.label); doSearch(p.label, p.persona); }}
-                    className="group flex items-start gap-2 text-left px-3 py-2.5 rounded-lg border border-ink-700 bg-ink-900 hover:border-accent-500/60 hover:bg-ink-800 transition disabled:opacity-50"
+                    className="chip"
                   >
-                    <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-sm border shrink-0 mt-0.5 ${PERSONA_TONE[p.persona]}`}>
-                      {PERSONA_LABEL[p.persona]}
-                    </span>
-                    <span className="text-sm text-ink-200 leading-relaxed group-hover:text-accent-200">
-                      {p.label}
-                    </span>
+                    <span className="flex-1 min-w-0">{p.label}</span>
+                    <span className="tag">{PERSONA_LABEL[p.persona]}</span>
                   </button>
                 ))}
               </div>
@@ -144,49 +126,46 @@ export default function SearchPage() {
 
           <form
             onSubmit={(e) => { e.preventDefault(); doSearch(q); }}
-            className="mb-4"
+            className="flex gap-2 mb-4"
           >
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-500" />
-                <input
-                  className="w-full bg-ink-800 border border-ink-700 rounded-md pl-10 pr-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500"
-                  placeholder="예: 차량용 -40°C 보장 BGA 패키지"
-                  value={q}
-                  maxLength={SEARCH_QUERY_MAX}
-                  onChange={(e) => setQ(e.target.value)}
-                />
-              </div>
-              <button
-                type="submit"
-                className="bg-accent-500 hover:bg-accent-400 text-ink-950 font-semibold px-4 py-2 rounded-md text-sm transition"
-              >
-                {loading ? "검색 중..." : "검색"}
-              </button>
+            <div className="relative flex-1">
+              <SearchIcon strokeWidth={1.5} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-500" />
+              <input
+                className="field pl-9"
+                placeholder="예: 차량용 -40°C 보장 BGA 패키지"
+                value={q}
+                maxLength={SEARCH_QUERY_MAX}
+                onChange={(e) => setQ(e.target.value)}
+              />
             </div>
+            <button type="submit" className="btn btn-primary">
+              {loading ? "검색 중..." : "검색"}
+            </button>
           </form>
 
           {error && (
-            <div role="alert" className="mb-4 p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">{error}</div>
+            <div role="alert" className="notice notice-bad mb-4">{error}</div>
           )}
 
-          {/* Pipeline phase chips — visible while loading or just after */}
+          {/* Pipeline stages — shown while a search runs, and after one that found nothing */}
           {(loading || phases.length > 0) && hits.length === 0 && (
-            <div className="mb-5 p-4 rounded-lg border border-ink-700 bg-ink-900">
-              <div className="text-xs uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-2">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-accent-500 animate-pulse" />
-                검색 파이프라인 진행 중 — {phases.length}단계 완료
+            <div className="card p-4 mb-4">
+              <div className="flex items-center gap-2 mb-3">
+                {loading && <span className="live-dot" aria-hidden />}
+                <span className="label">{loading ? "검색 파이프라인 진행 중" : "검색 파이프라인"}</span>
+                <span className="font-mono text-2xs text-ink-500">{phases.length}단계 완료</span>
               </div>
-              <ol className="flex flex-wrap gap-2">
+              <ol className="flex flex-wrap items-center gap-2">
                 {phases.map((p, i) => (
-                  <li key={i} className={`flex items-center gap-1.5 text-[11px] font-mono px-2 py-1 rounded-sm border ${p.tone}`}>
-                    <span className="text-[9px] opacity-60">{i + 1}.</span>
-                    <span className="font-semibold">{p.label}</span>
+                  <li key={i} className="tag">
+                    <span className="text-ink-500">{i + 1}</span>
+                    {p.label}
                   </li>
                 ))}
                 {loading && (
-                  <li className="text-[11px] font-mono px-2 py-1 rounded-sm border border-ink-600/30 bg-ink-800/50 text-ink-400 animate-pulse">
-                    다음 단계…
+                  <li className="flex items-center gap-2 text-xs text-ink-500">
+                    <Loader2 strokeWidth={1.5} className="w-4 h-4 animate-spin" />
+                    다음 단계
                   </li>
                 )}
               </ol>
@@ -195,12 +174,12 @@ export default function SearchPage() {
 
           <ul className="space-y-2">
             {hits.map((h, i) => (
-              <li key={i} className="bg-ink-800 border border-ink-700 rounded-lg p-3">
-                <div className="font-semibold text-ink-100 text-sm">{String(h.name ?? h.id)}</div>
-                <div className="flex items-center gap-2 mt-1 text-xs text-ink-400">
-                  <span className="font-mono">{String(h.id)}</span>
+              <li key={i} className="card px-4 py-3">
+                <div className="text-sm font-medium text-ink-100">{String(h.name ?? h.id)}</div>
+                <div className="flex items-center gap-3 mt-2">
+                  <span className="part-tag">{String(h.id)}</span>
                   {typeof h.rerank_score === "number" && (
-                    <span className="px-1.5 py-0.5 rounded-sm bg-accent-500/15 text-accent-300 font-mono">
+                    <span className="font-mono text-2xs text-ink-500">
                       score {h.rerank_score.toFixed(3)}
                     </span>
                   )}
@@ -210,11 +189,20 @@ export default function SearchPage() {
           </ul>
         </div>
 
-        <div className="flex flex-col">
-          <h2 className="text-lg font-semibold text-ink-100 mb-2">관련 그래프 (1-hop)</h2>
-          <p className="text-xs text-ink-400 mb-3">★ 노드를 클릭하면 해당 객체 세부 정보를 확인할 수 있습니다</p>
-          <div className="flex-1 min-h-[400px]">
-            <CytoscapeView graph={graph} />
+        {/* Stays in view while the result list scrolls. */}
+        <div className="xl:sticky xl:top-20 xl:self-start">
+          <h2 className="text-lg font-medium text-ink-100 mb-1">관련 그래프 (1-hop)</h2>
+          <p className="text-xs text-ink-400 mb-3">상위 결과 부품과 한 단계로 연결된 객체입니다</p>
+          <div>
+            {(graph.nodes?.length ?? 0) > 0 ? (
+              <CytoscapeView graph={graph} anchorIds={hitIds} height={GRAPH_HEIGHT} />
+            ) : (
+              <div className="card h-120 flex items-center justify-center px-6 text-center text-sm text-ink-500">
+                {hits.length > 0
+                  ? "이 검색 결과에는 표시할 관계 그래프가 없습니다"
+                  : "검색하면 결과 부품의 1-hop 관계 그래프가 표시됩니다"}
+              </div>
+            )}
           </div>
         </div>
       </div>

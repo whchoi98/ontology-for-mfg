@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowLeftRight, Sparkles, Tag, Layers, Search as SearchIcon, Cpu, Truck, ShieldCheck } from "lucide-react";
+import { Loader2, Search as SearchIcon } from "lucide-react";
 
 import { api } from "@/lib/api-client";
 import { ScenarioHeader } from "@/components/ScenarioHeader";
@@ -43,14 +43,15 @@ const SAMPLES: Sample[] = [
   { label: "AMZN-CMP-DIS-00022 단종 대체",       persona: "engineer", cid: "AMZN-CMP-DIS-00022" },
   { label: "AMZN-CMP-IC-00585 RoHS 위반 IC 대체", persona: "quality",  cid: "AMZN-CMP-IC-00585" },
 ];
-const PERSONA_TONE: Record<Persona, string> = {
-  buyer:    "border-blue-500/40    bg-blue-500/10    text-blue-200",
-  engineer: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  quality:  "border-amber-500/40   bg-amber-500/10   text-amber-200",
-  scm:      "border-rose-500/40    bg-rose-500/10    text-rose-200",
-  plant:    "border-violet-500/40  bg-violet-500/10  text-violet-200",
-};
 const PERSONA_LABEL: Record<Persona, string> = { buyer:"Buyer 구매", engineer:"Engineer R&D", quality:"Quality 품질", scm:"SCM 공급망", plant:"Plant 생산" };
+
+// Stock status is a state; anything not listed (주문생산, …) stays neutral.
+const STOCK_BADGE: Record<string, string> = {
+  "충분":     "badge badge-ok",
+  "부족":     "badge badge-warn",
+  "긴급재고": "badge badge-bad",
+};
+const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
 
 export default function SubstitutePage() {
   const { setActive } = useActivePersona();
@@ -86,56 +87,57 @@ export default function SubstitutePage() {
   });
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen xl:h-screen flex flex-col">
       <ScenarioHeader scenario="F" title="대체 부품 추천"
         tech="Cypher CONFORMS_TO 표준 매치 → 동일 카테고리 + 인증 fanout → 가격/리드타임/RoHS 비교" />
-      <div className="flex-1 grid xl:grid-cols-[340px_1fr_360px] min-h-0">
-        {/* ═══ Left Picker ═══ */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_384px]">
+        {/* Left: component picker */}
         <aside className="border-r border-ink-700 bg-ink-900 flex flex-col min-h-0">
           <div className="p-4 border-b border-ink-700">
-            <h2 className="text-sm font-semibold text-ink-100 flex items-center gap-2">
-              <ArrowLeftRight className="w-4 h-4 text-cyan-400" /> 원본 부품
-            </h2>
-            <p className="text-[10px] text-ink-400 mt-1 leading-relaxed">
-              표준 fanout 기준 상위 15개. 클릭하면 같은 카테고리 + 동일 표준 대안을 점수 순으로 추천.
+            <h2 className="text-sm font-medium text-ink-100">원본 부품</h2>
+            <p className="text-xs text-ink-400 mt-1 leading-relaxed">
+              표준 fanout 기준 상위 15개. 선택하면 같은 카테고리 + 동일 표준 대안을 점수 순으로 추천합니다.
             </p>
           </div>
           {!selected && (
-            <div className="p-3 border-b border-ink-700 space-y-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold">추천</div>
-              {SAMPLES.map((s, i) => (
-                <button key={i} onClick={() => { setActive(s.persona); setSelected(s.cid); }}
-                  className="w-full text-left px-2 py-1.5 rounded-sm border border-ink-700 bg-ink-800 hover:border-cyan-500/60 transition flex items-center gap-2">
-                  <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-sm border shrink-0 ${PERSONA_TONE[s.persona]}`}>{PERSONA_LABEL[s.persona]}</span>
-                  <span className="text-[11px] text-ink-200 truncate">{s.label}</span>
-                </button>
-              ))}
+            <div className="p-4 border-b border-ink-700">
+              <div className="label mb-2">추천</div>
+              <div className="space-y-2">
+                {SAMPLES.map((s, i) => (
+                  <button key={i} onClick={() => { setActive(s.persona); setSelected(s.cid); }}
+                    className="chip text-xs">
+                    <span className="flex-1 min-w-0">{s.label}</span>
+                    <span className="tag">{PERSONA_LABEL[s.persona]}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           <div className="px-3 py-2 border-b border-ink-700 relative">
-            <SearchIcon className="absolute left-5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-500" />
+            <SearchIcon strokeWidth={1.5} className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-500" />
             <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="부품 필터"
-              className="w-full rounded-sm bg-ink-800 border border-ink-700 text-xs pl-8 pr-3 py-1.5 text-ink-100 outline-hidden focus:border-cyan-500 placeholder:text-ink-500" />
+              className="field pl-8" />
           </div>
           <div className="px-4 py-2 border-b border-ink-700 flex items-center gap-2 text-xs">
             <input type="checkbox" id="same-supplier" checked={sameSupplierOk}
-              onChange={(e) => setSameSupplierOk(e.target.checked)} className="accent-cyan-500" />
-            <label htmlFor="same-supplier" className="text-ink-300">같은 협력사 허용</label>
+              onChange={(e) => setSameSupplierOk(e.target.checked)} className="accent-ink-100" />
+            <label htmlFor="same-supplier" className="text-ink-400">같은 협력사 허용</label>
           </div>
           <ul className="flex-1 overflow-y-auto">
-            {!samples && <li className="text-xs text-ink-500 italic p-4">로딩 중…</li>}
+            {!samples && <li className="text-xs text-ink-500 p-4">부품 목록을 불러오는 중</li>}
             {filteredSamples.map((p) => {
               const active = p.id === selected;
               return (
                 <li key={p.id}>
                   <button onClick={() => setSelected(p.id)}
-                    className={["w-full text-left px-4 py-2.5 border-b border-ink-700/40 transition",
-                      active ? "bg-cyan-500/10 border-l-2 border-l-cyan-500" : "hover:bg-ink-800"].join(" ")}>
-                    <div className={`text-sm font-medium truncate ${active ? "text-cyan-200" : "text-ink-100"}`}>{p.name}</div>
-                    <div className="flex items-center gap-2 mt-0.5 text-[10px] text-ink-400 font-mono">
-                      <span>{p.id}</span><span>·</span><span>{p.category}</span>
-                      {p.unit_price_usd != null && <><span>·</span><span>${p.unit_price_usd.toFixed(2)}</span></>}
-                      {p.leadtime_days != null && <><span>·</span><span>{p.leadtime_days}d</span></>}
+                    className={["w-full text-left px-4 py-3 border-b border-ink-700 border-l-2 transition-colors",
+                      active ? "bg-ink-800 border-l-accent-400" : "border-l-transparent hover:bg-ink-800"].join(" ")}>
+                    <div className="text-sm font-medium text-ink-100 truncate">{p.name}</div>
+                    <div className="flex items-center gap-2 mt-1 min-w-0 text-2xs text-ink-500 font-mono">
+                      <span className="part-tag">{p.id}</span>
+                      <span>{p.category}</span>
+                      {p.unit_price_usd != null && <span>${p.unit_price_usd.toFixed(2)}</span>}
+                      {p.leadtime_days != null && <span>{p.leadtime_days}일</span>}
                     </div>
                   </button>
                 </li>
@@ -144,95 +146,99 @@ export default function SubstitutePage() {
           </ul>
         </aside>
 
-        {/* ═══ Center ═══ */}
-        <section className="flex flex-col min-h-0 overflow-y-auto">
-          <div className="px-6 py-5">
-            <h1 className="text-2xl font-bold text-ink-50 mb-1 flex items-center gap-2">
-              <ArrowLeftRight className="w-6 h-6 text-cyan-400" /> 대체 부품 추천
-            </h1>
-            <p className="text-sm text-ink-400">같은 카테고리 + 동일 표준 + 가격/리드타임 근접도 = 점수.</p>
-          </div>
-          {error && <div className="mx-6 mb-4 p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">{error}</div>}
-          {loading && <div className="mx-6 text-sm text-ink-400">분석 중…</div>}
+        {/* Centre: original, summary, candidates */}
+        <section className="flex flex-col min-h-0 overflow-y-auto px-6 py-6">
+          <p className="text-sm text-ink-400 mb-4">같은 카테고리에서 표준이 같고 가격과 리드타임이 가까울수록 점수가 높습니다</p>
+          {error && <div className="notice notice-bad mb-4">{error}</div>}
+          {loading && (
+            <div className="flex items-center gap-2 text-sm text-ink-400">
+              <Loader2 strokeWidth={1.5} className="w-4 h-4 animate-spin" />
+              분석 중
+            </div>
+          )}
           {result && (
-            <div className="px-6 pb-6 space-y-5">
-              <article className="p-5 rounded-lg border border-cyan-500/30 bg-linear-to-br/srgb from-cyan-500/10 to-cyan-500/0">
-                <div className="text-[10px] uppercase tracking-wider text-cyan-300 font-semibold mb-1">Original</div>
-                <h2 className="text-lg font-bold text-ink-50">{result.original.name}</h2>
-                <div className="flex flex-wrap gap-2 text-[10px] font-mono text-ink-300 mt-2">
-                  <span>{result.original.id}</span>
-                  <span><Layers className="inline w-3 h-3 mr-1" />{result.original.category}</span>
-                  <span><Tag className="inline w-3 h-3 mr-1" />{result.original.supplier_name}</span>
-                  <span>${result.original.unit_price_usd.toFixed(2)}</span>
-                  <span>{result.original.leadtime_days}일</span>
-                  <span className={result.original.rohs_compliant ? "text-emerald-300" : "text-rose-300"}>
-                    RoHS {result.original.rohs_compliant ? "통과" : "위반"}
-                  </span>
-                  <span>재고: {result.original.stock_status}</span>
+            <div className="space-y-6">
+              <article className="card p-5">
+                <div className="label mb-1">Original</div>
+                <h2 className="text-lg font-medium text-ink-100">{result.original.name}</h2>
+                <div className="mt-2">
+                  <span className="part-tag">{result.original.id}</span>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {result.original.standards.map((s) => (
-                    <span key={s} className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">{s}</span>
-                  ))}
-                </div>
+                <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-3 text-xs">
+                  <Field label="카테고리">{result.original.category}</Field>
+                  <Field label="협력사">{result.original.supplier_name}</Field>
+                  <Field label="단가"><span className="font-mono">${result.original.unit_price_usd.toFixed(2)}</span></Field>
+                  <Field label="리드타임"><span className="font-mono">{result.original.leadtime_days}일</span></Field>
+                  <Field label="RoHS">
+                    <span className={result.original.rohs_compliant ? "badge badge-ok" : "badge badge-bad"}>
+                      {result.original.rohs_compliant ? "통과" : "위반"}
+                    </span>
+                  </Field>
+                  <Field label="재고">
+                    <span className={STOCK_BADGE[result.original.stock_status] ?? "badge"}>{result.original.stock_status}</span>
+                  </Field>
+                </dl>
+                {result.original.standards.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-1">
+                    {result.original.standards.map((s) => (
+                      <span key={s} className="part-tag">{s}</span>
+                    ))}
+                  </div>
+                )}
               </article>
 
               {result.summary && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <Stat label="단가 편차 (min)" value={`${result.summary.min_price_delta_pct > 0 ? "+" : ""}${result.summary.min_price_delta_pct}%`} tone={result.summary.min_price_delta_pct < 0 ? "good" : "warn"} />
-                  <Stat label="단가 편차 (max)" value={`${result.summary.max_price_delta_pct > 0 ? "+" : ""}${result.summary.max_price_delta_pct}%`} tone={result.summary.max_price_delta_pct < 0 ? "good" : "warn"} />
-                  <Stat label="RoHS 통과" value={`${result.summary.rohs_compliant_count}/${result.candidates.length}`} tone="good" />
-                  <Stat label="최단 리드타임" value={`${result.summary.fastest_leadtime_days}일`} />
+                <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4 gap-2">
+                  <Stat label="단가 편차 (min)" value={`${signed(result.summary.min_price_delta_pct)}%`} note="원본 대비" />
+                  <Stat label="단가 편차 (max)" value={`${signed(result.summary.max_price_delta_pct)}%`} note="원본 대비" />
+                  <Stat label="RoHS 통과" value={`${result.summary.rohs_compliant_count}/${result.candidates.length}`} note="후보 중" />
+                  <Stat label="최단 리드타임" value={`${result.summary.fastest_leadtime_days}일`} note={`원본 ${result.original.leadtime_days}일`} />
                 </div>
               )}
 
               <article>
-                <h3 className="text-sm font-semibold text-ink-100 mb-2 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-cyan-400" /> 대체 부품 후보 ({result.candidates.length})
+                <h3 className="text-sm font-medium text-ink-100 mb-2">
+                  대체 부품 후보 <span className="font-mono font-normal text-ink-500">{result.candidates.length}</span>
                 </h3>
                 <ul className="space-y-2">
                   {result.candidates.map((c) => (
-                    <li key={c.id} className="p-3 rounded-md border border-ink-700 bg-ink-800 hover:border-cyan-500/40 transition">
-                      <div className="flex items-start justify-between gap-3 mb-1">
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm text-ink-100 font-medium truncate">{c.name}</div>
-                          <div className="text-[10px] font-mono text-ink-500 mt-0.5">{c.id}</div>
-                        </div>
-                        <span className="text-[10px] font-mono px-2 py-1 rounded-sm bg-cyan-500/15 text-cyan-200 shrink-0 font-bold">score {c.score}</span>
+                    <li key={c.id} className="card p-4">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <div className="min-w-0 truncate text-sm font-medium text-ink-100">{c.name}</div>
+                        <span className="shrink-0 font-mono text-2xs text-ink-500">score {c.score}</span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5 mt-2 items-center">
-                        <span className="text-[10px] font-mono text-ink-400"><Tag className="inline w-3 h-3 mr-0.5" />{c.supplier_name}</span>
-                        <span className="text-[10px] font-mono text-ink-400">·</span>
-                        <span className="text-[10px] font-mono text-ink-400">
+                      <div className="mt-2">
+                        <span className="part-tag">{c.id}</span>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-400">
+                        <span>{c.supplier_name}</span>
+                        <span className="font-mono">
                           ${c.unit_price_usd.toFixed(2)}
-                          <span className={c.price_delta_pct > 0 ? "text-amber-300 ml-1" : "text-emerald-300 ml-1"}>
-                            {c.price_delta_pct > 0 ? "+" : ""}{c.price_delta_pct}%
-                          </span>
+                          <span className="ml-1 text-ink-500">{signed(c.price_delta_pct)}%</span>
                         </span>
-                        <span className="text-[10px] font-mono text-ink-400">·</span>
-                        <span className="text-[10px] font-mono text-ink-400">
-                          <Truck className="inline w-3 h-3 mr-0.5" />{c.leadtime_days}일
+                        <span className="font-mono">
+                          {c.leadtime_days}일
                           {c.leadtime_delta_days !== 0 && (
-                            <span className={c.leadtime_delta_days > 0 ? "text-amber-300 ml-1" : "text-emerald-300 ml-1"}>
-                              ({c.leadtime_delta_days > 0 ? "+" : ""}{c.leadtime_delta_days})
-                            </span>
+                            <span className="ml-1 text-ink-500">({signed(c.leadtime_delta_days)})</span>
                           )}
                         </span>
-                        {c.shared_standards.length > 0 && (
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
-                            <ShieldCheck className="inline w-3 h-3 mr-0.5" />표준 +{c.shared_standards.length}
-                          </span>
-                        )}
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-sm border ${
-                          c.rohs_compliant ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30" : "bg-rose-500/10 text-rose-300 border-rose-500/30"
-                        }`}>RoHS {c.rohs_compliant ? "통과" : "위반"}</span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-ink-700 text-ink-300">재고: {c.stock_status}</span>
+                        <span className={c.rohs_compliant ? "badge badge-ok" : "badge badge-bad"}>
+                          RoHS {c.rohs_compliant ? "통과" : "위반"}
+                        </span>
+                        <span className={STOCK_BADGE[c.stock_status] ?? "badge"}>재고 {c.stock_status}</span>
                       </div>
                       {c.shared_standards.length > 0 && (
-                        <div className="text-[10px] text-ink-400 mt-2">공통 표준: <span className="font-mono">{c.shared_standards.join(", ")}</span></div>
+                        <div className="mt-3 flex flex-wrap items-center gap-1">
+                          <span className="mr-1 text-2xs text-ink-500">공통 표준</span>
+                          {c.shared_standards.map((s) => (
+                            <span key={s} className="part-tag">{s}</span>
+                          ))}
+                        </div>
                       )}
                       {c.spec_tags && c.spec_tags.length > 0 && (
-                        <div className="text-[10px] text-ink-400 mt-1">사양: <span className="font-mono">{c.spec_tags.join(" · ")}</span></div>
+                        <div className="mt-2 text-2xs text-ink-500">
+                          사양 <span className="ml-1 font-mono text-ink-400">{c.spec_tags.join(" · ")}</span>
+                        </div>
                       )}
                     </li>
                   ))}
@@ -241,16 +247,23 @@ export default function SubstitutePage() {
             </div>
           )}
           {!result && !loading && !error && (
-            <div className="flex-1 flex items-center justify-center text-sm text-ink-500 italic px-6 text-center">
-              <div><Cpu className="w-12 h-12 text-ink-600 mx-auto mb-3" />좌측에서 원본 부품을 선택하세요.</div>
+            <div className="flex-1 flex items-center justify-center text-sm text-ink-500 text-center">
+              좌측에서 원본 부품을 선택하세요
             </div>
           )}
         </section>
 
-        {/* ═══ Right: graph ═══ */}
-        <aside className="border-l border-ink-700 bg-ink-900 p-3 min-h-[400px] xl:min-h-0">
-          {result ? <CytoscapeView graph={result.subgraph} anchorIds={[result.original.id]} /> : (
-            <div className="h-full flex items-center justify-center text-xs text-ink-500 italic">그래프</div>
+        {/* Right: graph */}
+        {/* The bottom padding keeps the graph clear of the chat launcher. */}
+        <aside className="border-l border-ink-700 bg-ink-900 p-3 pb-20 flex flex-col min-h-120 xl:min-h-0">
+          {result ? (
+            <div className="flex-1 min-h-0">
+              <CytoscapeView graph={result.subgraph} anchorIds={[result.original.id]} height="100%" />
+            </div>
+          ) : (
+            <div className="flex-1 flex items-center justify-center px-6 text-center text-sm text-ink-500">
+              원본 부품을 선택하면 원본, 표준, 대체 후보의 관계 그래프가 표시됩니다
+            </div>
           )}
         </aside>
       </div>
@@ -258,12 +271,21 @@ export default function SubstitutePage() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "good"|"warn" }) {
-  const cls = tone === "good" ? "text-emerald-300" : tone === "warn" ? "text-amber-300" : "text-ink-100";
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="p-3 rounded-sm border border-ink-700 bg-ink-800">
-      <div className="text-[10px] text-ink-400">{label}</div>
-      <div className={`text-sm font-mono font-bold ${cls}`}>{value}</div>
+    <div>
+      <dt className="text-2xs text-ink-500">{label}</dt>
+      <dd className="mt-1 text-ink-100">{children}</dd>
+    </div>
+  );
+}
+
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="card p-4">
+      <div className="text-xs text-ink-500">{label}</div>
+      <div className="mt-1 font-mono text-base font-medium text-ink-100">{value}</div>
+      {note && <div className="mt-1 text-2xs text-ink-500">{note}</div>}
     </div>
   );
 }

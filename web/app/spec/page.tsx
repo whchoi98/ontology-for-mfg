@@ -10,7 +10,22 @@ import type { CytoscapeGraph } from "@/lib/types";
 import type { Persona } from "@/lib/types";
 import { ScenarioHeader } from "@/components/ScenarioHeader";
 
-interface SpecCandidate { id: string; name?: string; score?: number; standards?: string[]; }
+// `/api/spec-match` candidates: `rerank_score` always; the standards are
+// `shared_standards` on the synthetic fallback and `standards` on real
+// (OpenSearch) documents.
+interface SpecCandidate {
+  id: string;
+  name?: string;
+  rerank_score?: number | null;
+  shared_standards?: string[] | null;
+  standards?: string[] | null;
+}
+
+// The requirement itself is the centre of the graph (a virtual node the API adds).
+const SPEC_ANCHOR = ["SPEC-VIRTUAL"];
+
+const standardsOf = (c: SpecCandidate): string[] => c.shared_standards ?? c.standards ?? [];
+const scoreOf = (c: SpecCandidate): string => (typeof c.rerank_score === "number" ? c.rerank_score.toFixed(3) : "—");
 
 type Sample = { label: string; persona: Persona };
 
@@ -20,14 +35,6 @@ const SPEC_SAMPLES: Sample[] = [
   { label: "eDrive 350iPT용 800V 인버터 IGBT",                      persona: "engineer" },
   { label: "VisionOLED 88용 88\" 8K 디스플레이 드라이버 IC",        persona: "engineer" },
 ];
-
-const PERSONA_TONE: Record<Persona, string> = {
-  buyer:    "border-blue-500/40    bg-blue-500/10    text-blue-200",
-  engineer: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  quality:  "border-amber-500/40   bg-amber-500/10   text-amber-200",
-  scm:      "border-rose-500/40    bg-rose-500/10    text-rose-200",
-  plant:    "border-violet-500/40  bg-violet-500/10  text-violet-200",
-};
 
 const PERSONA_LABEL: Record<Persona, string> = {
   buyer:    "Buyer 구매",
@@ -86,8 +93,8 @@ export default function SpecPage() {
         title: c.name ?? c.id,
         body:
           `id: ${c.id}\n` +
-          `score: ${c.score != null ? c.score.toFixed(3) : "—"}\n` +
-          `standards: ${c.standards?.join(", ") ?? "—"}`,
+          `score: ${scoreOf(c)}\n` +
+          `standards: ${standardsOf(c).join(", ") || "—"}`,
         accentColor: "#10b981",
       })),
     ];
@@ -109,28 +116,11 @@ export default function SpecPage() {
   return (
     <div className="min-h-screen flex flex-col">
       <ScenarioHeader scenario="D" title="스펙 매치" tech="자연어 요구사항 → BM25 + Titan v2 KNN 하이브리드 (RRF) → 후보 매칭 + 인증/리드타임 비교" />
-      <div className="flex-1 mx-auto w-full max-w-7xl px-6 py-6 grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div className="flex-1 mx-auto w-full max-w-7xl px-6 pt-6 pb-20 grid grid-cols-1 xl:grid-cols-2 gap-6">
         <div>
-          <div className="flex items-start justify-between gap-3 mb-1">
-            <h1 className="text-2xl font-bold text-ink-50">부품 규격 매칭</h1>
-            {candidates.length > 0 && (
-              <button
-                type="button"
-                onClick={downloadPdf}
-                className="text-xs px-3 py-1.5 rounded-md border border-accent-500/50 bg-accent-500/10 text-accent-200 hover:bg-accent-500/20 transition"
-                title="후보 매칭 결과를 PDF로 다운로드"
-              >
-                PDF 다운로드
-              </button>
-            )}
-          </div>
-          <p className="text-sm text-ink-400 mb-4">자연어 요구사항 → 후보 부품 + 표준 커버리지 그래프</p>
-
           {candidates.length === 0 && (
-            <div className="mb-5">
-              <div className="text-xs uppercase tracking-wider text-ink-400 font-semibold mb-2">
-                추천 질문 — 클릭하면 바로 전송됩니다
-              </div>
+            <div className="mb-6">
+              <div className="label mb-2">추천 질문</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {SPEC_SAMPLES.map((p, i) => (
                   <button
@@ -138,14 +128,10 @@ export default function SpecPage() {
                     type="button"
                     disabled={loading}
                     onClick={() => { setActive(p.persona); setRequirements(p.label); submitSpec(p.label); }}
-                    className="group flex items-start gap-2 text-left px-3 py-2.5 rounded-lg border border-ink-700 bg-ink-900 hover:border-accent-500/60 hover:bg-ink-800 transition disabled:opacity-50"
+                    className="chip"
                   >
-                    <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-sm border shrink-0 mt-0.5 ${PERSONA_TONE[p.persona]}`}>
-                      {PERSONA_LABEL[p.persona]}
-                    </span>
-                    <span className="text-sm text-ink-200 leading-relaxed group-hover:text-accent-200">
-                      {p.label}
-                    </span>
+                    <span className="flex-1 min-w-0">{p.label}</span>
+                    <span className="tag">{PERSONA_LABEL[p.persona]}</span>
                   </button>
                 ))}
               </div>
@@ -154,7 +140,7 @@ export default function SpecPage() {
 
           <form onSubmit={handleSubmit} className="mb-4">
             <textarea
-              className="w-full bg-ink-800 border border-ink-700 rounded-md px-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500"
+              className="field"
               rows={4}
               placeholder="예: 동작 온도 -40~125°C, 정격 전압 5V, AEC-Q100 Grade 0, SOP-8 패키지"
               value={requirements}
@@ -164,28 +150,59 @@ export default function SpecPage() {
             <button
               type="submit"
               disabled={!requirements.trim()}
-              className="mt-2 bg-accent-500 hover:bg-accent-400 text-ink-950 font-semibold px-4 py-2 rounded-md text-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
+              className="btn btn-primary mt-2"
             >
               {loading ? "매칭 중..." : "매칭"}
             </button>
           </form>
           {error && (
-            <div role="alert" className="mb-4 p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">{error}</div>
+            <div role="alert" className="notice notice-bad mb-4">{error}</div>
+          )}
+          {candidates.length > 0 && (
+            <div className="flex items-center justify-between gap-3 mb-2">
+              <div className="label">
+                후보 <span className="font-mono">{candidates.length}</span>건
+              </div>
+              <button
+                type="button"
+                onClick={downloadPdf}
+                className="btn btn-secondary btn-sm"
+                title="후보 매칭 결과를 PDF로 다운로드"
+              >
+                PDF 다운로드
+              </button>
+            </div>
           )}
           <ul className="space-y-2">
             {candidates.map((c, i) => (
-              <li key={i} className="bg-ink-800 border border-ink-700 rounded-lg p-3">
-                <div className="font-semibold text-ink-100 text-sm">{c.name ?? c.id}</div>
-                <div className="text-xs text-ink-400 mt-1">
-                  score {c.score?.toFixed(3) ?? "-"} · 규격: {c.standards?.join(", ") ?? "-"}
+              <li key={i} className="card px-4 py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="min-w-0 truncate text-sm font-medium text-ink-100">{c.name ?? c.id}</div>
+                  <span className="shrink-0 font-mono text-2xs text-ink-500">
+                    score {scoreOf(c)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  {c.name && <span className="part-tag">{c.id}</span>}
+                  <span className="text-2xs text-ink-500">규격</span>
+                  {standardsOf(c).length > 0
+                    ? standardsOf(c).map((std) => <span key={std} className="part-tag">{std}</span>)
+                    : <span className="font-mono text-2xs text-ink-500">—</span>}
                 </div>
               </li>
             ))}
           </ul>
         </div>
-        <div>
-          <h2 className="text-lg font-semibold text-ink-100 mb-2">규격 그래프</h2>
-          <CytoscapeView graph={graph} />
+        {/* Stays in view while the candidate list scrolls. */}
+        <div className="xl:sticky xl:top-20 xl:self-start">
+          <h2 className="text-lg font-medium text-ink-100 mb-3">규격 그래프</h2>
+          {(graph.nodes?.length ?? 0) > 0 ? (
+            <CytoscapeView graph={graph} anchorIds={SPEC_ANCHOR} />
+          ) : (
+            <div className="card h-120 flex items-center justify-center px-6 text-center text-sm text-ink-500">
+              매칭하면 후보 부품과 규격의 관계 그래프가 표시됩니다
+            </div>
+          )}
         </div>
       </div>
     </div>

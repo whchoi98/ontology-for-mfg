@@ -1,61 +1,39 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
-import Link from "next/link";
-import {
-  Database, ShieldCheck, Brain, Activity, ChevronRight, RefreshCcw,
-  CheckCircle2, XCircle, AlertCircle, ListTree, Wrench,
-} from "lucide-react";
+import { RefreshCcw, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
 
 import {
   opsIngest, opsGuardrail, opsMemory, opsEval, opsTrace,
   type IngestStatus, type GuardrailResponse, type MemorySnapshot,
   type EvalResponse, type TraceResponse,
 } from "@/lib/api-client";
+import { PageHeader } from "@/components/PageHeader";
 
-const META: Record<string, {
-  ko: string; desc: string; icon: React.ComponentType<{ className?: string }>;
-}> = {
-  ingest:    { ko: "데이터 적재",         desc: "Neptune 노드/엣지 + OpenSearch 인덱스 카운트", icon: Database },
-  guardrail: { ko: "가드레일",            desc: "Bedrock Guardrail 4 토픽 (IP·경쟁사·규제·유해화학) + intervention 로그", icon: ShieldCheck },
-  memory:    { ko: "메모리 히스토리",     desc: "세션 메모리 (DynamoDB) — memory_save 도구가 저장한 세션별 사실", icon: Brain },
-  eval:      { ko: "평가 결과",           desc: "30 mfg-domain 검색 쿼리 pass rate + p95 latency", icon: Activity },
-  trace:     { ko: "도구 호출 트레이스",  desc: "대화형 에이전트 도구 호출 timeline — 최근 200개 (per-instance ring)", icon: ListTree },
+// `ko` is the page title, `desc` the quiet line after it in the header.
+const META: Record<string, { ko: string; desc: string }> = {
+  ingest:    { ko: "데이터 적재",         desc: "Neptune 노드/엣지 + OpenSearch 인덱스 카운트" },
+  guardrail: { ko: "가드레일",            desc: "Bedrock Guardrail 4 토픽 (IP·경쟁사·규제·유해화학) + intervention 로그" },
+  memory:    { ko: "메모리 히스토리",     desc: "세션 메모리 (DynamoDB) · memory_save 도구가 저장한 세션별 사실" },
+  eval:      { ko: "평가 결과",           desc: "mfg-domain 검색 쿼리의 통과율과 평균 지연 시간" },
+  trace:     { ko: "도구 호출 트레이스",  desc: "대화형 에이전트 도구 호출 timeline · 최근 200개 (per-instance ring)" },
 };
 
 // Route params arrive as a Promise (Next 15+); unwrap with React `use()`.
 export default function OpsPage({ params }: { params: Promise<{ area: string }> }) {
   const { area } = use(params);
-  const meta = META[area] ?? { ko: area, desc: "", icon: Activity };
-  const Icon = meta.icon;
+  const meta = META[area] ?? { ko: area, desc: "" };
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="h-14 border-b border-ink-700 bg-ink-900 flex items-center px-6">
-        <div className="text-xs text-ink-400 flex items-center gap-2">
-          <Link href="/" className="hover:text-accent-300">홈</Link>
-          <ChevronRight className="w-3 h-3" />
-          <span>파이프라인</span>
-          <ChevronRight className="w-3 h-3" />
-          <span className="text-ink-200">{meta.ko}</span>
-        </div>
-      </header>
-      <div className="flex-1 mx-auto w-full max-w-6xl px-6 py-6">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-md bg-ink-800 border border-ink-700 flex items-center justify-center">
-            <Icon className="w-5 h-5 text-accent-300" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-ink-50">{meta.ko}</h1>
-            <p className="text-sm text-ink-400">{meta.desc}</p>
-          </div>
-        </div>
+      <PageHeader title={meta.ko} meta={meta.desc} />
+      <div className="flex-1 mx-auto w-full max-w-6xl px-6 pt-6 pb-20">
         {area === "ingest" && <IngestView />}
         {area === "guardrail" && <GuardrailView />}
         {area === "memory" && <MemoryView />}
         {area === "eval" && <EvalView />}
         {area === "trace" && <TraceView />}
         {!META[area] && (
-          <p className="text-sm text-ink-400">Unknown ops area: {area}</p>
+          <p className="text-sm text-ink-400">알 수 없는 ops 영역: {area}</p>
         )}
       </div>
     </div>
@@ -89,11 +67,11 @@ function IngestView() {
   const labels = counts.filter(([k]) => !k.startsWith(":")).sort(byCountDesc);
   const edges = counts.filter(([k]) => k.startsWith(":")).sort(byCountDesc);
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <RefreshButton onClick={load} loading={loading} />
       {error && <ErrorBox msg={error} />}
       {data.synthetic && (
-        <div role="status" className="px-3 py-2 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs">
+        <div role="status" className="notice notice-warn">
           Neptune 또는 OpenSearch에 연결하지 못해 샘플 수치를 표시합니다. 실제 적재 건수가 아닙니다.
         </div>
       )}
@@ -103,14 +81,14 @@ function IngestView() {
           <Stat label="인덱스" value={data.opensearch_index ?? "—"} mono />
         </div>
       </Section>
-      <Section title={`Neptune Nodes (${labels.length} labels)`}>
+      <Section title={`Neptune 노드 (${labels.length} labels)`}>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
           {labels.map(([k, v]) => <Stat key={k} label={k} value={fmtCount(v)} />)}
         </div>
       </Section>
-      <Section title={`Neptune Edges (${edges.length} relationships)`}>
+      <Section title={`Neptune 엣지 (${edges.length} relationships)`}>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-          {edges.map(([k, v]) => <Stat key={k} label={k.slice(1)} value={fmtCount(v)} mono />)}
+          {edges.map(([k, v]) => <Stat key={k} label={k.slice(1)} value={fmtCount(v)} />)}
         </div>
       </Section>
     </div>
@@ -131,21 +109,21 @@ function GuardrailView() {
   }
   useEffect(() => { load(); }, [minutes]);
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex items-center gap-2 flex-wrap">
         <RefreshButton onClick={load} loading={loading} />
         <select
           value={minutes}
           onChange={(e) => setMinutes(Number(e.target.value))}
           aria-label="조회 기간"
-          className="rounded-md border border-ink-700 bg-ink-900 text-ink-100 px-3 py-1.5 text-xs"
+          className="field w-auto"
         >
           {[15, 60, 360, 1440].map((m) => <option key={m} value={m}>지난 {m}분</option>)}
         </select>
         {data && (
-          <span className="text-xs text-ink-400">
-            guardrail_id:{" "}
-            <span className="font-mono text-ink-200">{data.bedrock_guardrail_id}</span>
+          <span className="ml-2 flex items-center gap-2 text-xs text-ink-500">
+            guardrail_id
+            <span className="part-tag">{data.bedrock_guardrail_id}</span>
           </span>
         )}
       </div>
@@ -156,17 +134,12 @@ function GuardrailView() {
         <Section title={`활성 토픽 (${data.topics.length}개)`}>
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {data.topics.map((t) => (
-              <li
-                key={t.name}
-                className="p-3 rounded-sm border border-ink-700 bg-ink-800"
-              >
+              <li key={t.name} className="card p-4">
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm border border-rose-500/40 bg-rose-500/10 text-rose-200">
-                    {t.name}
-                  </span>
-                  <span className="text-sm font-semibold text-ink-100">{t.ko}</span>
+                  <span className="text-sm font-medium text-ink-100">{t.ko}</span>
+                  <span className="tag">{t.name}</span>
                 </div>
-                <p className="text-xs text-ink-400 leading-relaxed">{t.definition}</p>
+                <p className="text-xs leading-5 text-ink-400">{t.definition}</p>
               </li>
             ))}
           </ul>
@@ -176,20 +149,17 @@ function GuardrailView() {
       {data && (
         <Section title={`최근 이벤트 (${data.events.length}건, 지난 ${minutes}분)`}>
           {data.events.length === 0 ? (
-            <p className="text-sm text-ink-400 italic px-1">
+            <p className="text-sm text-ink-400">
               매칭된 가드레일 이벤트가 없습니다 (정상 동작 중).
             </p>
           ) : (
-            <ul className="space-y-1.5">
+            <ul className="card divide-y divide-ink-700">
               {data.events.map((e, i) => (
-                <li
-                  key={i}
-                  className="p-2.5 rounded-sm border border-ink-700 bg-ink-800 font-mono text-xs"
-                >
-                  <span className="text-ink-400 mr-2">
+                <li key={i} className="flex items-start gap-3 px-4 py-2 font-mono text-xs">
+                  <span className="shrink-0 text-ink-500">
                     {new Date(e.timestamp).toISOString().slice(11, 19)}
                   </span>
-                  <span className="text-ink-200 whitespace-pre-wrap break-all">{e.message}</span>
+                  <span className="min-w-0 text-ink-100 whitespace-pre-wrap break-all">{e.message}</span>
                 </li>
               ))}
             </ul>
@@ -214,20 +184,16 @@ function MemoryView() {
   }
   useEffect(() => { load(); }, []);
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex items-center gap-2">
         <input
           value={sid}
           onChange={(e) => setSid(e.target.value)}
           placeholder="session_id (예: mfg_engineer_abc123…)"
           aria-label="세션 ID"
-          className="flex-1 rounded-md border border-ink-700 bg-ink-900 text-ink-100 px-3 py-1.5 text-xs font-mono"
+          className="field flex-1 font-mono"
         />
-        <button
-          onClick={load}
-          disabled={loading}
-          className="px-3 py-1.5 rounded-md bg-accent-500 text-ink-950 font-semibold text-xs disabled:bg-ink-700"
-        >
+        <button onClick={load} disabled={loading} className="btn btn-primary">
           {loading ? "로딩…" : "조회"}
         </button>
       </div>
@@ -237,17 +203,17 @@ function MemoryView() {
           title={`Memory: ${data.memory_id}${data.session_id ? ` · ${data.session_id}` : ""}`}
         >
           {!data.session_id && (
-            <p className="text-xs text-ink-400 italic">
+            <p className="text-sm text-ink-400">
               session_id를 입력하면 short-term 이벤트(role/text/actor)가 시간 순으로 표시됩니다.
             </p>
           )}
           {data.session_id && data.events.length === 0 && (
-            <p className="text-xs text-ink-400 italic">이 세션에 아직 이벤트가 없습니다.</p>
+            <p className="text-sm text-ink-400">이 세션에 아직 이벤트가 없습니다.</p>
           )}
           <ul className="space-y-2">
             {data.events.map((e, i) => (
-              <li key={i} className="p-3 rounded-sm border border-ink-700 bg-ink-800">
-                <div className="flex items-center gap-2 text-[10px] font-mono text-ink-400 mb-1">
+              <li key={i} className="card p-4">
+                <div className="flex items-center gap-2 font-mono text-2xs text-ink-500 mb-1">
                   <span>{e.role ?? "(role?)"}</span>
                   <span>·</span>
                   <span>{e.actor_id ?? "(actor?)"}</span>
@@ -293,49 +259,39 @@ function EvalView() {
   }
   const passPct = (data.pass_rate * 100).toFixed(0);
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex items-center gap-2 flex-wrap">
-        <button
-          onClick={() => load(false)}
-          disabled={loading}
-          className="px-3 py-1.5 rounded-md border border-ink-700 text-ink-200 text-xs disabled:opacity-50 hover:bg-ink-800"
-        >
-          <RefreshCcw className="w-3 h-3 inline mr-1.5" /> 캐시
+        <button onClick={() => load(false)} disabled={loading} className="btn btn-secondary">
+          <RefreshCcw strokeWidth={1.5} />
+          캐시
         </button>
-        <button
-          onClick={() => load(true)}
-          disabled={loading}
-          className="px-3 py-1.5 rounded-md bg-accent-500 text-ink-950 text-xs font-semibold disabled:bg-ink-700"
-        >
+        <button onClick={() => load(true)} disabled={loading} className="btn btn-primary">
           {loading ? "실행 중…" : "라이브 실행 (30 쿼리)"}
         </button>
-        <span className="text-xs text-ink-400">
+        <span className="ml-2 font-mono text-2xs text-ink-500">
           cached at {new Date(data.cached_at_unix * 1000).toLocaleTimeString()}
         </span>
       </div>
       {error && <ErrorBox msg={error} />}
       <div className="grid grid-cols-3 gap-3">
-        <Stat label="Pass Rate" value={`${passPct}%`} />
-        <Stat label="Passes" value={`${data.passes} / ${data.total}`} />
-        <Stat label="Avg Latency" value={`${data.avg_latency_ms}ms`} mono />
+        <Stat label="통과율" value={`${passPct}%`} />
+        <Stat label="통과한 쿼리" value={`${data.passes} / ${data.total}`} />
+        <Stat label="평균 지연 시간" value={`${data.avg_latency_ms}ms`} />
       </div>
-      <Section title={`${data.total} mfg-domain wow queries`}>
-        <ul className="space-y-1.5 text-xs">
+      <Section title={`mfg-domain 검색 쿼리 (${data.total}개)`}>
+        <ul className="card divide-y divide-ink-700">
           {data.rows.map((r, i) => (
-            <li
-              key={i}
-              className="flex items-center gap-2 px-2.5 py-1.5 rounded-sm border border-ink-700 bg-ink-800"
-            >
+            <li key={i} className="flex items-center gap-3 h-9 px-4 text-xs">
               {r.error ? (
-                <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-warn shrink-0" strokeWidth={1.5} />
               ) : r.passed ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-ok shrink-0" strokeWidth={1.5} />
               ) : (
-                <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <XCircle className="w-4 h-4 text-bad shrink-0" strokeWidth={1.5} />
               )}
-              <span className="flex-1 text-ink-100 truncate">{r.q}</span>
-              <span className="text-[10px] font-mono text-ink-400">hits {r.hit_count}</span>
-              <span className="text-[10px] font-mono text-ink-400">{r.latency_ms}ms</span>
+              <span className="flex-1 min-w-0 text-ink-100 truncate">{r.q}</span>
+              <span className="shrink-0 w-14 text-right font-mono text-2xs text-ink-500">hits {r.hit_count}</span>
+              <span className="shrink-0 w-16 text-right font-mono text-2xs text-ink-500">{r.latency_ms}ms</span>
             </li>
           ))}
         </ul>
@@ -381,35 +337,34 @@ function TraceView() {
           onChange={(e) => setFilter(e.target.value)}
           placeholder="도구명 / 세션 / 액터 필터"
           aria-label="트레이스 필터"
-          className="rounded-sm bg-ink-800 border border-ink-700 px-3 py-1.5 text-xs text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500 flex-1 max-w-xs"
+          className="field flex-1 max-w-xs"
         />
-        <span className="text-xs text-ink-400 ml-auto">
+        <span className="ml-auto font-mono text-2xs text-ink-500">
           {filtered.length} / {data.total} 이벤트
         </span>
       </div>
       {error && <ErrorBox msg={error} />}
       {data.events.length === 0 && (
-        <div className="p-4 rounded-sm border border-dashed border-ink-700 text-xs text-ink-500 italic text-center">
-          트레이스가 없습니다 — /chat에서 메시지를 보내면 도구 호출이 여기에 기록됩니다.
+        <div className="rounded-lg border border-dashed border-ink-700 p-4 text-sm text-ink-400 text-center">
+          트레이스가 없습니다. /chat에서 메시지를 보내면 도구 호출이 여기에 기록됩니다.
         </div>
       )}
       <ul className="space-y-2">
         {filtered.map((e, i) => (
-          <li key={i} className="p-3 rounded-sm border border-ink-700 bg-ink-800">
+          <li key={i} className="card p-4">
             <div className="flex items-center gap-2 mb-2 flex-wrap">
-              <Wrench className="w-3.5 h-3.5 text-accent-300 shrink-0" />
-              <span className="font-mono text-xs font-semibold text-accent-200">{e.tool}</span>
-              <span className="text-[10px] font-mono text-ink-500">
-                @ {new Date(e.ts * 1000).toLocaleTimeString()}
+              <span className="font-mono text-xs font-medium text-ink-100">{e.tool}</span>
+              <span className="font-mono text-2xs text-ink-500">
+                {new Date(e.ts * 1000).toLocaleTimeString()}
               </span>
-              <span className="ml-auto text-[10px] font-mono text-ink-400 truncate max-w-[180px]">
+              <span className="ml-auto max-w-44 truncate font-mono text-2xs text-ink-500">
                 session: {e.session_id.slice(-8) || "—"}
               </span>
-              <span className="text-[10px] font-mono text-orange-300 truncate max-w-[120px]">
+              <span className="max-w-32 truncate font-mono text-2xs text-ink-500">
                 actor: {e.actor_id}
               </span>
             </div>
-            <pre className="text-[10px] text-ink-300 overflow-x-auto whitespace-pre-wrap break-all leading-snug font-mono">
+            <pre className="font-mono text-2xs leading-4 text-ink-400 overflow-x-auto whitespace-pre-wrap break-all">
               {JSON.stringify(e.input, null, 2)}
             </pre>
           </li>
@@ -430,18 +385,24 @@ function fmtCount(v: unknown): string {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h2 className="text-xs uppercase tracking-wider text-ink-400 font-semibold mb-2">
-        {title}
-      </h2>
+      <h2 className="label mb-2">{title}</h2>
       {children}
     </section>
   );
 }
+/** A count tile: mono label over the figure. `mono` is for a value that is a
+ *  name (an index), not a number. */
 function Stat({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="px-3 py-2.5 rounded-md border border-ink-700 bg-ink-800">
-      <div className="text-[10px] text-ink-400 font-mono">{label}</div>
-      <div className={`text-sm text-ink-100 ${mono ? "font-mono" : "font-semibold"} truncate`}>
+    <div className="card p-3">
+      <div className="font-mono text-2xs text-ink-500 truncate">{label}</div>
+      <div
+        className={
+          mono
+            ? "mt-1 text-lg font-medium text-ink-100 truncate font-mono"
+            : "mt-1 text-lg font-medium text-ink-100 truncate"
+        }
+      >
         {value}
       </div>
     </div>
@@ -449,19 +410,16 @@ function Stat({ label, value, mono = false }: { label: string; value: string; mo
 }
 function ErrorBox({ msg }: { msg: string }) {
   return (
-    <div role="alert" className="p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">
+    <div role="alert" className="notice notice-bad">
       {msg}
     </div>
   );
 }
 function RefreshButton({ onClick, loading }: { onClick: () => void; loading: boolean }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={loading}
-      className="px-3 py-1.5 rounded-md border border-ink-700 text-ink-200 text-xs hover:bg-ink-800 disabled:opacity-50"
-    >
-      <RefreshCcw className="w-3 h-3 inline mr-1.5" /> {loading ? "로딩…" : "새로고침"}
+    <button onClick={onClick} disabled={loading} className="btn btn-secondary">
+      <RefreshCcw strokeWidth={1.5} />
+      {loading ? "로딩…" : "새로고침"}
     </button>
   );
 }

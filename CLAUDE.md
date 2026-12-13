@@ -2,7 +2,7 @@
 
 Project memory for Claude Code on **ontology-for-mfg** — a Hi-Tech manufacturing
 ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
-`ontology-for-retail`. Currently at **v0.7.1**.
+`ontology-for-retail`. Currently at **v0.8.0**.
 
 ## Overview
 
@@ -49,8 +49,8 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 │   └── main.py           FastAPI app wiring + middleware
 ├── web/                  Next.js 16 App Router (see web/CLAUDE.md)
 │   ├── app/              Routes — 12 scenarios + objects/[type] + ops/[area] + /manny popup chat
-│   ├── components/       LayoutShell, Sidebar, ScenarioHeader, CytoscapeView, FloatingChat, MarkdownView
-│   ├── lib/              api-base (apiUrl), api-client (SSE), persona-context, pdf-export, manny-bridge
+│   ├── components/       LayoutShell, Sidebar, PageHeader, CytoscapeView, SchemaGraph, FloatingChat, MarkdownView
+│   ├── lib/              api-base (apiUrl), api-client (SSE), persona-context, ontology-meta, pdf-export, manny-bridge
 │   ├── __tests__/        vitest suites
 │   └── public/logos/     AWS + 3 demo logos for sidebar preset cycler
 ├── ontology/
@@ -181,6 +181,11 @@ for the full deploy procedure with safety checks.
   Legacy `(buyer)/(engineer)/(quality)/(scm)/(plant)` route groups were
   removed in v0.5.2 (commit `8567070`). Do not reintroduce per-persona route
   directories — the active persona is a runtime concern, not a routing one.
+- **UI tokens** — the web chrome is one graphite ramp, one accent and
+  three status colours, composed from component classes in
+  `web/app/globals.css`; class metadata and graph colours live in
+  `web/lib/ontology-meta.ts` (contract-tested against the registry). Rules
+  are in `web/CLAUDE.md` → Conventions.
 - **PDF export** — single helper `web/lib/pdf-export.ts`. Per-page sections
   use `accentColor` for category color-coding. Add new exports there, not
   by inlining jsPDF.
@@ -239,7 +244,7 @@ CHANGELOG/git-tag advanced:
 |------|---------|
 | `pyproject.toml` | `version = "x.y.z"` |
 | `api/main.py` | `FastAPI(title="ontology-mfg api", version="x.y.z")` |
-| `web/components/Sidebar.tsx` | `Hi-Tech Demo · vx.y.z` (around line 117) |
+| `web/components/Sidebar.tsx` | `Hi-Tech Demo · vx.y.z` (around line 102) |
 
 The `release` skill's "Sync runtime version strings" step targets exactly
 these. After updating, container redeploy is required for users to see
@@ -248,7 +253,7 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after the 2026-12 review: pytest 411; web vitest 117; cdk Jest 53)
+  (after the 2026-12 UI pass: pytest 419; web vitest 135; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
   suite, no AWS needed

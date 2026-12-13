@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeader } from "@/components/PageHeader";
+
 const STANDARDS = [
   // JEDEC
   { id: "JEDEC-JESD22", name: "JESD22 System", domain: "반도체", body: "JEDEC", applies_to: "Component", kr_note: "차량용 반도체 신뢰성 시험" },
@@ -22,43 +24,44 @@ const STANDARDS = [
   { id: "ROHS-2011-65", name: "RoHS Annex II", domain: "화학물질", body: "EU", applies_to: "Substance", kr_note: "유해물질 제한 지침 (10종 물질)" },
   { id: "PFAS-REACH", name: "PFAS under REACH", domain: "화학물질", body: "EU", applies_to: "Substance", kr_note: "불소화합물 제한 규정 (2026 발효)" },
   // CBAM/IRA
-  { id: "EU-CBAM-2026", name: "EU CBAM 2026", domain: "탄소세", body: "EU", applies_to: "CarbonScope", kr_note: "탄소국경조정메커니즘 — 철강/알루미늄 등" },
-  { id: "IRA-2022", name: "IRA 2022", domain: "통상", body: "US", applies_to: "TradeLane", kr_note: "인플레이션감축법 — 전기차 배터리 국내 함량" },
+  { id: "EU-CBAM-2026", name: "EU CBAM 2026", domain: "탄소세", body: "EU", applies_to: "CarbonScope", kr_note: "탄소국경조정메커니즘 (철강/알루미늄 등)" },
+  { id: "IRA-2022", name: "IRA 2022", domain: "통상", body: "US", applies_to: "TradeLane", kr_note: "인플레이션감축법 (전기차 배터리 국내 함량)" },
   { id: "USMCA-2020", name: "USMCA 2020", domain: "통상", body: "US/MX/CA", applies_to: "TradeLane", kr_note: "미국-멕시코-캐나다 협정 원산지 규정" },
 ];
+
+const COLUMNS = ["표준 ID", "표준명", "도메인", "발행기관", "적용 클래스", "한국 어댑터 노트"];
 
 export default function StandardsPage() {
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="h-14 border-b border-ink-700 bg-ink-900 flex items-center px-6">
-        <div className="text-xs text-ink-400">메타 · 표준 매핑</div>
-        <span className="ml-3 text-[10px] text-ink-500">{STANDARDS.length} 표준 · JEDEC / IPC / AEC-Q / IATF / ISO / REACH / CBAM</span>
-      </header>
-      <div className="flex-1 p-6 overflow-x-auto">
-        <h1 className="text-2xl font-bold text-ink-50 mb-6">표준 매핑</h1>
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="bg-ink-800">
-              {["표준 ID","표준명","도메인","발행기관","적용 클래스","한국 어댑터 노트"].map((h) => (
-                <th key={h} className="border border-ink-700 px-3 py-2.5 text-left text-xs text-ink-300 font-semibold whitespace-nowrap">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {STANDARDS.map((s, i) => (
-              <tr key={s.id} className={`border-b border-ink-700/40 ${i % 2 === 0 ? "bg-ink-900" : "bg-ink-800/50"} hover:bg-ink-800`}>
-                <td className="border border-ink-700/30 px-3 py-2 font-mono text-xs text-accent-300">{s.id}</td>
-                <td className="border border-ink-700/30 px-3 py-2 text-ink-100 font-medium">{s.name}</td>
-                <td className="border border-ink-700/30 px-3 py-2">
-                  <span className="px-2 py-0.5 rounded-sm text-[10px] bg-ink-700 text-ink-300">{s.domain}</span>
-                </td>
-                <td className="border border-ink-700/30 px-3 py-2 text-ink-300">{s.body}</td>
-                <td className="border border-ink-700/30 px-3 py-2 font-mono text-xs text-emerald-300">{s.applies_to}</td>
-                <td className="border border-ink-700/30 px-3 py-2 text-ink-400 text-xs">{s.kr_note}</td>
+      <PageHeader
+        title="표준 매핑"
+        meta={`${STANDARDS.length} 표준 · JEDEC / IPC / AEC-Q / IATF / ISO / REACH / CBAM`}
+      />
+      <div className="flex-1 px-6 pt-6 pb-20">
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-ink-700">
+                {COLUMNS.map((h) => (
+                  <th key={h} className="h-10 px-4 text-left text-xs font-medium text-ink-500 whitespace-nowrap">{h}</th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {STANDARDS.map((s) => (
+                <tr key={s.id} className="border-b border-ink-700 last:border-b-0 hover:bg-ink-800 transition-colors">
+                  <td className="h-10 px-4"><span className="part-tag">{s.id}</span></td>
+                  <td className="px-4 text-ink-100 whitespace-nowrap">{s.name}</td>
+                  <td className="px-4 text-ink-400 whitespace-nowrap">{s.domain}</td>
+                  <td className="px-4 text-ink-400 whitespace-nowrap">{s.body}</td>
+                  <td className="px-4 font-mono text-xs text-ink-400">{s.applies_to}</td>
+                  <td className="px-4 text-xs text-ink-400">{s.kr_note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
