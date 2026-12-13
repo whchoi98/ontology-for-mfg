@@ -57,6 +57,14 @@ function ask(text: string) {
   return h.streams[h.streams.length - 1];
 }
 
+/** What a persona switch in another same-origin document (the page behind the
+ *  Manny modal, another tab) causes here. */
+function switchPersonaElsewhere(persona: string) {
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "ontology-mfg.active-persona", newValue: persona }));
+  });
+}
+
 beforeEach(() => {
   h.streams.length = 0;
   localStorage.clear();
@@ -102,6 +110,34 @@ describe("ChatPage", () => {
     emit(s, { type: "stop", reason: "aborted" });
     expect(screen.queryByText("늦게 도착한 토큰")).toBeNull();
     expect(screen.queryByRole("button", { name: "이전 세션 칩" })).toBeNull();
+  });
+
+  it("a persona switch in another document keeps the conversation and the running answer", () => {
+    renderChat();
+    const s = ask("IC-00001 협력사는?");
+    expect(s.persona).toBe("buyer");
+    emit(s, { type: "delta", text: "SUP-0007" });
+
+    switchPersonaElsewhere("quality");
+    expect(s.cancel).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "중단" })).toBeTruthy(); // still streaming
+    emit(s, { type: "delta", text: ", SUP-0019" });
+    emit(s, { type: "stop", reason: "end_turn" });
+    expect(screen.getByText(/SUP-0007, SUP-0019/)).toBeTruthy();
+
+    // The next question continues the same conversation under the new persona.
+    const next = ask("두 번째 협력사는?");
+    expect(next.persona).toBe("quality");
+    expect(next.sessionId).toBe(s.sessionId);
+    expect(next.history).toEqual([
+      { role: "user", content: "IC-00001 협력사는?" },
+      { role: "assistant", content: "SUP-0007, SUP-0019" },
+    ]);
+  });
+
+  it("limits the question to what the API accepts", () => {
+    renderChat();
+    expect(questionBox().maxLength).toBe(4000);
   });
 
   it("renders backend `error` events instead of an empty assistant bubble", () => {

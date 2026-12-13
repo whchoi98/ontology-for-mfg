@@ -55,7 +55,14 @@ bump; nothing here is deployed yet.
 - `sseStream` delivers exactly one `stop`; a body that closes early shows a
   notice. Form pages keep only the latest response. Markdown links open in a
   new tab. The persona follows changes made in another tab. `/ops` views can
-  retry after an error. Dead code removed; ESLint warnings 32 → 21.
+  retry after an error. Dead code removed; ESLint warnings 32 → 20.
+- A persona switch made in another document (the page behind the Manny
+  modal, Manny's chips, another tab) no longer clears a `/chat` or Manny
+  conversation or cancels an answer still streaming; only a switch made in
+  that document starts a new conversation (`ownSwitches`).
+- Free-text inputs carry the API's `max_length` (`lib/input-limits.ts`,
+  contract-tested) and `/spec` does not submit an empty requirement, so the
+  new input bounds no longer surface as a raw 422.
 
 ### Infra and scripts
 - Observability: task-count alarms read `ECS/ContainerInsights` (the web
@@ -69,7 +76,7 @@ bump; nothing here is deployed yet.
   `docs/`, `tests/` are out of the Docker build context.
 - `docs/runbooks/deploy-production.md`: origin-verify prerequisites.
 
-Tests: pytest 406 (+26), vitest 109 (+31), cdk Jest 53 (+5).
+Tests: pytest 411 (+31), vitest 117 (+39), cdk Jest 53 (+5).
 
 ## 0.7.1 — 2026-10-26 (chat progress streaming)
 

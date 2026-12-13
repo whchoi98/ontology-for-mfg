@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
+import { INSIGHTS_QUESTION_MAX } from "@/lib/input-limits";
 import { exportToPdf } from "@/lib/pdf-export";
 import { KpiStrip } from "@/components/KpiStrip";
 import { MarkdownView } from "@/components/MarkdownView";
@@ -216,6 +217,7 @@ export default function InsightsPage() {
             className="flex-1 bg-ink-800 border border-ink-700 rounded-md px-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500"
             placeholder="예: 상위 5개 공급업체의 납기 준수율은?"
             value={question}
+            maxLength={INSIGHTS_QUESTION_MAX}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
           />

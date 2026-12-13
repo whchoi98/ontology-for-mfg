@@ -21,18 +21,35 @@ function parsePersona(raw: string | null): Persona | null {
 interface Ctx {
   active: Persona;
   setActive: (p: Persona) => void;
+  /**
+   * Counts the persona changes made in this document: the stored choice applied
+   * on mount and every setActive that names another persona. A change followed
+   * from another document (`storage` event) moves `active` but is not counted.
+   * The chat surfaces start a new conversation on this, not on `active`, so a
+   * switch made elsewhere never clears a conversation here.
+   */
+  ownSwitches: number;
 }
 
-const PersonaContext = createContext<Ctx>({ active: "buyer", setActive: () => {} });
+const PersonaContext = createContext<Ctx>({ active: "buyer", setActive: () => {}, ownSwitches: 0 });
+
+interface PersonaState {
+  active: Persona;
+  ownSwitches: number;
+}
 
 export function PersonaProvider({ children }: { children: React.ReactNode }) {
-  const [active, setActiveState] = useState<Persona>("buyer");
+  // One object: `active` and `ownSwitches` always change in the same render.
+  const [state, setState] = useState<PersonaState>({ active: "buyer", ownSwitches: 0 });
+
+  const switchHere = (p: Persona) =>
+    setState((s) => (s.active === p ? s : { active: p, ownSwitches: s.ownSwitches + 1 }));
 
   // Hydrate from localStorage on mount (client-only — SSR-safe).
   useEffect(() => {
     try {
       const stored = parsePersona(localStorage.getItem(STORAGE_KEY));
-      if (stored) setActiveState(stored);
+      if (stored) switchHere(stored);
     } catch {
       // ignore
     }
@@ -46,19 +63,19 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY) return;
       const next = parsePersona(e.newValue);
-      if (next) setActiveState(next);
+      if (next) setState((s) => (s.active === next ? s : { ...s, active: next }));
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const setActive = (p: Persona) => {
-    setActiveState(p);
+    switchHere(p);
     try { localStorage.setItem(STORAGE_KEY, p); } catch { /* ignore */ }
   };
 
   return (
-    <PersonaContext.Provider value={{ active, setActive }}>
+    <PersonaContext.Provider value={{ active: state.active, setActive, ownSwitches: state.ownSwitches }}>
       {children}
     </PersonaContext.Provider>
   );

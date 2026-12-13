@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api } from "@/lib/api-client";
+import { SPEC_REQUIREMENTS_MAX } from "@/lib/input-limits";
 import { exportToPdf } from "@/lib/pdf-export";
 import { CytoscapeView } from "@/components/CytoscapeView";
 import { useActivePersona } from "@/lib/persona-context";
@@ -47,6 +48,7 @@ export default function SpecPage() {
 
   async function submitSpec(req?: string) {
     const text = req ?? requirements;
+    if (!text.trim()) return; // the API rejects an empty requirement (422)
     // A sample chip and the form can both fire while a match is in flight;
     // only the newest request may write its result.
     const isCurrent = beginRequest();
@@ -156,11 +158,13 @@ export default function SpecPage() {
               rows={4}
               placeholder="예: 동작 온도 -40~125°C, 정격 전압 5V, AEC-Q100 Grade 0, SOP-8 패키지"
               value={requirements}
+              maxLength={SPEC_REQUIREMENTS_MAX}
               onChange={(e) => setRequirements(e.target.value)}
             />
             <button
               type="submit"
-              className="mt-2 bg-accent-500 hover:bg-accent-400 text-ink-950 font-semibold px-4 py-2 rounded-md text-sm transition"
+              disabled={!requirements.trim()}
+              className="mt-2 bg-accent-500 hover:bg-accent-400 text-ink-950 font-semibold px-4 py-2 rounded-md text-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? "매칭 중..." : "매칭"}
             </button>

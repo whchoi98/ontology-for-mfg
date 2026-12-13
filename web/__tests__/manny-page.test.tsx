@@ -35,6 +35,14 @@ function input() {
   return screen.getByPlaceholderText("Manny에게 자연어로 질문하세요") as HTMLInputElement;
 }
 
+/** What a persona switch in another same-origin document (the page behind the
+ *  Manny modal, another tab) causes here. */
+function switchPersonaElsewhere(persona: string) {
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "ontology-mfg.active-persona", newValue: persona }));
+  });
+}
+
 beforeEach(() => {
   h.streams.length = 0;
   localStorage.clear();
@@ -73,6 +81,37 @@ describe("Manny popup page", () => {
     expect(input().disabled).toBe(false);
     emit(s, { type: "delta", text: "늦게 도착한 토큰" });
     expect(screen.queryByText("늦게 도착한 토큰")).toBeNull();
+  });
+
+  it("a persona switch in another document keeps the conversation and the running answer", () => {
+    renderManny();
+    fireEvent.click(screen.getByRole("button", { name: SAMPLE }));
+    const s = h.streams[0];
+    expect(s.persona).toBe("buyer");
+    emit(s, { type: "delta", text: "부분 응답" });
+
+    switchPersonaElsewhere("plant");
+    expect(s.cancel).not.toHaveBeenCalled();
+    expect(input().disabled).toBe(true); // still streaming
+    emit(s, { type: "delta", text: " 이어지는 응답" });
+    emit(s, { type: "stop", reason: "end_turn" });
+    expect(screen.getByText(/부분 응답 이어지는 응답/)).toBeTruthy();
+
+    // The next question continues the same conversation under the new persona.
+    fireEvent.change(input(), { target: { value: "다음 질문" } });
+    fireEvent.click(screen.getByRole("button", { name: /전송/ }));
+    const next = h.streams[1];
+    expect(next.persona).toBe("plant");
+    expect(next.sessionId).toBe(s.sessionId);
+    expect(next.history).toEqual([
+      { role: "user", content: SAMPLE },
+      { role: "assistant", content: "부분 응답 이어지는 응답" },
+    ]);
+  });
+
+  it("limits the question to what the API accepts", () => {
+    renderManny();
+    expect(input().maxLength).toBe(4000);
   });
 
   it("renders `error` events and network drops", () => {

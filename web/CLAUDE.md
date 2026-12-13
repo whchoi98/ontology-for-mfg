@@ -56,6 +56,7 @@ web/
 │   ├── manny-bridge.ts        /manny ↔ FloatingChat same-origin postMessage (ESC close)
 │   ├── persona-context.tsx    useActivePersona() — drives 12 scenarios; follows `storage` events from other tabs / Manny
 │   ├── use-latest-request.ts  useLatestRequest() — "latest request wins" guard for the form pages
+│   ├── input-limits.ts        maxLength for free-text inputs — mirrors the API's Field(max_length) (contract-tested)
 │   ├── demo-plants.ts         Plant choices for K / L — real ids from data/synthetic/plants.py
 │   ├── pdf-export.ts          Reusable A4 export pipeline (jsPDF + html2canvas)
 │   └── types.ts               TradeLane, CytoscapeGraph, Persona, …
@@ -84,14 +85,22 @@ web/
   for type, `text-accent-300/400` for emphasis. Avoid `bg-white` /
   `text-neutral-*` (legacy)
 - **Persona context** — single `useActivePersona()` provides `active` +
-  `setActive`. Per-persona route variants were removed in v0.5.2 — persona is
-  a runtime concern, not a routing one. `/manny` re-implements the persona
-  chip row inline because the popup has no global PersonaSwitch.
+  `setActive` + `ownSwitches`. Per-persona route variants were removed in
+  v0.5.2 — persona is a runtime concern, not a routing one. `/manny`
+  re-implements the persona chip row inline because the popup has no global
+  PersonaSwitch. `active` follows a switch made in another same-origin
+  document (`storage` event); `ownSwitches` counts only the switches made in
+  this document (incl. the stored value applied on mount).
 - **Chat context** — `/chat` and `/manny` pass `historyFrom(messages)` as
   `chatStream`'s 5th argument. Mark an answer `complete` only on
   `stop(end_turn)` (`isCompleteStop`) — blocked / failed / cancelled turns
-  must never be replayed. A persona switch or 「새 대화」/「새로」 starts a new
-  session with empty history.
+  must never be replayed. A persona switch made in that document or
+  「새 대화」/「새로」 starts a new session with empty history. The reset effect
+  is keyed on `ownSwitches`, never on `active`: a switch made elsewhere (the
+  page behind the Manny modal, Manny's chips, another tab) must keep the
+  conversation and an answer still streaming — the hidden Manny iframe stays
+  mounted, and an effect keyed on `active` would run its cleanup
+  (`abortStream`) on every remote switch.
 - **SSE consumption** — Use the helpers in `lib/api-client.ts`
   (`chatStream`, `eightDStream`, internal `sseStream`). Don't reimplement
   EventSource parsing. The chat stream now includes `suggested_followups`
@@ -115,6 +124,12 @@ web/
   its `type` becomes `submit` inside the click and the browser submits the
   form (on `/eight-d` that restarted the run; jsdom does not reproduce it —
   the tests pin `stopButton.isConnected === false`).
+- **Forms keep to the API's input bounds** — free-text inputs set
+  `maxLength` from `lib/input-limits.ts` (chat / Manny 4,000, search 500,
+  insights 1,000, spec 2,000) and `/spec` does not send an empty
+  requirement; otherwise the API's 422 shows up raw in the page.
+  `tests/integration/test_web_input_limits.py` ties the constants to the
+  request models.
 - **Form pages guard request order** — compliance, spec, rfm, esg and pdm
   take a token from `useLatestRequest()` and check it before every state
   update after an `await`; an older, slower response must not overwrite a

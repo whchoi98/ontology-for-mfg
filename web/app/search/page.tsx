@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search as SearchIcon } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { SEARCH_QUERY_MAX } from "@/lib/input-limits";
 import { CytoscapeView } from "@/components/CytoscapeView";
 import { ScenarioHeader } from "@/components/ScenarioHeader";
 import { useActivePersona } from "@/lib/persona-context";
@@ -152,6 +153,7 @@ export default function SearchPage() {
                   className="w-full bg-ink-800 border border-ink-700 rounded-md pl-10 pr-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500"
                   placeholder="예: 차량용 -40°C 보장 BGA 패키지"
                   value={q}
+                  maxLength={SEARCH_QUERY_MAX}
                   onChange={(e) => setQ(e.target.value)}
                 />
               </div>

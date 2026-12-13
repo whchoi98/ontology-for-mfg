@@ -40,6 +40,34 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+describe("forms keep to the API's input bounds", () => {
+  it("spec does not send an empty requirement", () => {
+    renderWithPersona(<SpecPage />);
+    const submit = screen.getByRole("button", { name: "매칭" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    const box = screen.getByPlaceholderText(/AEC-Q100 Grade 0/) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "   " } });
+    expect(submit.disabled).toBe(true);
+    fireEvent.submit(box.closest("form")!);
+    expect(h.api.specMatch).not.toHaveBeenCalled();
+
+    h.api.specMatch.mockResolvedValue({ candidates: [], subgraph: { nodes: [], edges: [] } });
+    fireEvent.change(box, { target: { value: "5V" } });
+    expect(submit.disabled).toBe(false);
+  });
+
+  it("text inputs carry the API's max length", () => {
+    const spec = renderWithPersona(<SpecPage />);
+    expect((screen.getByPlaceholderText(/AEC-Q100 Grade 0/) as HTMLTextAreaElement).maxLength).toBe(2000);
+    spec.unmount();
+    const search = renderWithPersona(<SearchPage />);
+    expect((screen.getByPlaceholderText(/BGA 패키지/) as HTMLInputElement).maxLength).toBe(500);
+    search.unmount();
+    renderWithPersona(<InsightsPage />);
+    expect((screen.getByPlaceholderText(/납기 준수율/) as HTMLInputElement).maxLength).toBe(1000);
+  });
+});
+
 describe("W4 — failed requests release the loading state and show an error", () => {
   it("search", async () => {
     h.api.search.mockImplementation(boom);

@@ -5,10 +5,11 @@ import { PersonaProvider, useActivePersona } from "@/lib/persona-context";
 const KEY = "ontology-mfg.active-persona";
 
 function Probe() {
-  const { active, setActive } = useActivePersona();
+  const { active, setActive, ownSwitches } = useActivePersona();
   return (
     <div>
       <span data-testid="active">{active}</span>
+      <span data-testid="own-switches">{ownSwitches}</span>
       <button type="button" onClick={() => setActive("scm")}>scm</button>
     </div>
   );
@@ -22,6 +23,7 @@ function storageEvent(key: string | null, newValue: string | null) {
 }
 
 const active = () => screen.getByTestId("active").textContent;
+const ownSwitches = () => Number(screen.getByTestId("own-switches").textContent);
 
 beforeEach(() => {
   localStorage.clear();
@@ -63,6 +65,29 @@ describe("PersonaProvider", () => {
     storageEvent(KEY, null);
     storageEvent(null, null); // localStorage.clear() in the other document
     expect(active()).toBe("engineer");
+  });
+
+  it("counts the switches made in this document, not the ones followed from another", () => {
+    render(<PersonaProvider><Probe /></PersonaProvider>);
+    expect(ownSwitches()).toBe(0);
+
+    // Another document switched: `active` follows, the count does not move.
+    storageEvent(KEY, "plant");
+    expect(active()).toBe("plant");
+    expect(ownSwitches()).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "scm" }));
+    expect(ownSwitches()).toBe(1);
+    // Naming the persona that is already active is not a switch.
+    fireEvent.click(screen.getByRole("button", { name: "scm" }));
+    expect(ownSwitches()).toBe(1);
+  });
+
+  it("counts the stored persona applied on mount as a switch here", () => {
+    localStorage.setItem(KEY, "quality");
+    render(<PersonaProvider><Probe /></PersonaProvider>);
+    expect(active()).toBe("quality");
+    expect(ownSwitches()).toBe(1);
   });
 
   it("stops listening after unmount", () => {

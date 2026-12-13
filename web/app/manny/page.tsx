@@ -18,6 +18,7 @@ import { AlertTriangle, Bot, Send, RotateCcw, Sparkles, Square } from 'lucide-re
 import { chatStream } from '@/lib/api-client';
 import { type AgentStep, answerText, applyStepEvent } from '@/lib/agent-steps';
 import { historyFrom, isCompleteStop } from '@/lib/chat-history';
+import { CHAT_MSG_MAX } from '@/lib/input-limits';
 import { AgentSteps } from '@/components/AgentSteps';
 import { useActivePersona } from '@/lib/persona-context';
 import { MANNY_CLOSE_MESSAGE } from '@/lib/manny-bridge';
@@ -102,7 +103,7 @@ function patchLastAssistant(m: ChatMessage[], patch: (last: ChatMessage) => Chat
 }
 
 export default function MannyPopupPage() {
-  const { active, setActive } = useActivePersona();
+  const { active, setActive, ownSwitches } = useActivePersona();
   const [sessionId, setSessionId] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -123,15 +124,20 @@ export default function MannyPopupPage() {
     cancelRef.current = null;
   }
 
-  // Persona change → fresh session. Cleanup cancels the in-flight stream on
-  // persona change and on unmount.
+  // A persona switch made here → fresh session. Cleanup cancels the in-flight
+  // stream on that switch and on unmount. A switch followed from another
+  // document (the page behind this modal, another tab) moves `active` but not
+  // `ownSwitches`: the conversation and an answer still streaming stay, and the
+  // next question goes out under the new persona.
   useEffect(() => {
     setSessionId(newSessionId(active));
     setMessages([]);
     setFollowups([]);
     setStreaming(false);
     return abortStream;
-  }, [active]);
+    // `active` is read, not watched — watching it would reset on remote switches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownSwitches]);
 
   // Inside FloatingChat's iframe modal focus stays in this document, so the
   // parent never sees ESC — forward it (same-origin only, ADR-010).
@@ -375,6 +381,7 @@ export default function MannyPopupPage() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={streaming}
+          maxLength={CHAT_MSG_MAX}
           aria-label="Manny에게 보낼 질문"
           placeholder="Manny에게 자연어로 질문하세요"
           className="flex-1 bg-ink-800 border border-ink-700 rounded-md px-3 py-2 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500 disabled:opacity-50"

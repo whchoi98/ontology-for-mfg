@@ -4,6 +4,7 @@ import { AlertTriangle, Download, FileText, RotateCcw, Square } from "lucide-rea
 import { chatStream } from "@/lib/api-client";
 import { type AgentStep, answerText, applyStepEvent } from "@/lib/agent-steps";
 import { type ChatTurn, historyFrom, isCompleteStop } from "@/lib/chat-history";
+import { CHAT_MSG_MAX } from "@/lib/input-limits";
 import { exportToPdf } from "@/lib/pdf-export";
 import { useActivePersona } from "@/lib/persona-context";
 import { sseErrorText, stopReasonNotice } from "@/lib/sse-events";
@@ -86,7 +87,7 @@ function patchLastAssistant(m: ChatMessage[], patch: (last: ChatMessage) => Chat
 }
 
 export default function ChatPage() {
-  const { active, setActive } = useActivePersona();
+  const { active, setActive, ownSwitches } = useActivePersona();
   const [sessionId, setSessionId] = useState<string>("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -115,9 +116,12 @@ export default function ChatPage() {
     cancelRef.current = null;
   }
 
-  // Persona change → new session + clean slate so the user sees an honest
-  // restart (sample prompts re-appear, no stale followups carrying over).
-  // Cleanup cancels the in-flight stream on persona change AND on unmount.
+  // A persona switch made here → new session + clean slate so the user sees an
+  // honest restart (sample prompts re-appear, no stale followups carrying over).
+  // Cleanup cancels the in-flight stream on that switch AND on unmount. A switch
+  // followed from another document (Manny's chips, another tab) moves `active`
+  // but not `ownSwitches`: the conversation and an answer still streaming stay,
+  // and the next question goes out under the new persona.
   useEffect(() => {
     const sid = newSessionId(active);
     setSessionId(sid);
@@ -133,8 +137,9 @@ export default function ChatPage() {
     return abortStream;
     // startStream only touches refs, state setters and its arguments;
     // re-running on its identity would reset the session on every render.
+    // `active` is read, not watched — watching it would reset on remote switches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+  }, [ownSwitches]);
 
   // Auto-scroll to bottom as new tokens arrive
   useEffect(() => {
@@ -423,6 +428,7 @@ export default function ChatPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={streaming}
+              maxLength={CHAT_MSG_MAX}
               aria-label="에이전트에게 보낼 질문"
               placeholder={`${PERSONA_LABEL[active]} 페르소나로 질문하기...`}
               className="flex-1 rounded-lg border border-ink-700 bg-ink-900 px-4 py-2 text-sm text-ink-100 outline-hidden focus:ring-2 focus:ring-accent-500 placeholder:text-ink-500 disabled:opacity-50"
