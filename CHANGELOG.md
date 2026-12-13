@@ -1,5 +1,89 @@
 # CHANGELOG.md
 
+## Unreleased — 2026-12-13 (UI redesign)
+
+The web UI rebuilt on one set of tokens, and the graphs made readable. No
+version bump; nothing here is deployed yet. The pass follows the "unslop"
+method by Damir Sokolovsky (@heydamir, CC BY 4.0).
+
+### Design system
+- `app/globals.css`: one graphite ramp (`ink-*`), one accent (selection,
+  links, focus ring — never a surface or a button fill), three status
+  colours, radius by role, one easing; component classes `btn`, `field`,
+  `card`, `label`, `tag`, `badge`, `chip`, `notice`. IBM Plex Sans KR and
+  IBM Plex Mono via `next/font`.
+- Removed across all pages: Tailwind palette hues per persona / scenario,
+  gradients, glows, coloured shadows, emoji, uppercase tracked labels,
+  italic, bold headings, `transition-all`, hover scaling, the pulsing
+  "live" dot on things that are not live.
+- `PageHeader`: one 56px header row per page; the guide button and the
+  persona switch float over its right end (the separate global top bar is
+  gone). In-page duplicate titles removed.
+- The part tag (`part-tag`, a mono chip with a punched hole) marks entity
+  ids and standard codes, and nothing else.
+
+### Graphs
+- Colour and shape of a node are its domain (5 domains) from
+  `lib/ontology-meta.ts`; the palette is validated for colour-vision
+  deficiency and never carries the class alone (labels always on, legend
+  with counts, shape separates magenta / aqua).
+- Instance graphs are no longer drawn on a ring. `lib/graph-layout.ts`
+  puts the object in the middle, what points at it on the left and what it
+  points at on the right, one hop per layer; a long layer wraps (its far
+  lines are reached by right-angled edges, so no edge crosses a node). In a
+  narrow pane a tree becomes an indented list (price) and any other graph
+  gets its labels under the nodes (substitute). Labels render at 10–14px
+  instead of ~6px. The layout follows the canvas size until the user moves
+  the view.
+- Legend is a strip under the canvas (it used to cover nodes, and sat
+  outside the canvas on `/search` and `/spec`); picking an entry fades the
+  rest. Hover / tap emphasises a node's neighbourhood and names its
+  relationships level, next to their outer ends; the emphasis clears when
+  the pointer leaves the canvas. Zoom and fit buttons sit with the legend
+  under the canvas, so nothing covers the drawing. An empty state, a
+  readable message when cytoscape throws.
+- `SchemaGraph`: the 22 classes and the registry's 34 class-level
+  relationships as a graph on the home page and `/schema` (with a class
+  panel and a filterable class register).
+- `/objects/[type]`: list, graph and inspector as three panes that fill the
+  viewport; the inspector lists connected objects by class.
+- `/search` and `/spec`: the graph stays in view while the list scrolls;
+  `/search` roots the graph at the hits.
+- `/codegraph`: the stats row never rendered (it read counts from
+  `manifest.json`, which has none) — now read from `graph.json`.
+
+### Pages
+- Home: scenario register + ontology graph + classes by domain, with the
+  real counts (10,844 nodes / 31,119 relationships; the old tiles were
+  hard-coded and wrong).
+- `/price`, `/substitute`: three panes that scroll on their own instead of
+  one page growing with the part list.
+- `KpiStrip`: one column per figure (four KPIs left an empty fifth); a long
+  value takes two columns instead of wrapping.
+- Chat / Manny, 8D, RFM, ESG, PdM, insights, compliance, lane, standards,
+  validation, ops, guided tour: same tokens; tables as hairline rows.
+
+### Fixes found on the way
+- `/spec` showed "-" for every score and standard: the page read `score` /
+  `standards`, the API sends `rerank_score` and `shared_standards` (or
+  `standards` from OpenSearch). The API's spec subgraph also linked no
+  standards for real OpenSearch candidates.
+- `/validation` always reported `/api/healthz` as failed: the API only had
+  `/healthz`, which CloudFront does not route. `/api/healthz` now answers
+  the same status (behind auth).
+- `/lane`: the "PLAIN" regulation chip matched no lane.
+- `/ops/eval`: the text said p95, the figure is the average.
+- Guided tour: two steps described controls that do not exist.
+
+### Tests
+- `tests/integration/test_web_ontology_meta.py` ties `ontology-meta.ts`
+  (labels, domains, node counts, relationships) to the registry and the
+  generated dataset.
+- vitest: `graph-layout` (placement, wrapping and its corridor, stacked,
+  outline and columns by fit, no overlap), `cytoscape-view` (legend, focus,
+  fit, detail card, empty state), spec fields. pytest: spec subgraph
+  standards, `/api/healthz`.
+
 ## Unreleased — 2026-12-13 (maintenance review)
 
 A review pass over the API, the web app, the CDK stacks and CI. No version
