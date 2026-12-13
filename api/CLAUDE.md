@@ -20,10 +20,10 @@ api/
 ├── aws_clients.py           Cached boto3 client factories (locked creation, Bedrock botocore Config)
 ├── middleware_auth.py       CognitoJwtVerifier (PyJWT) + CognitoBearerAuth middleware
 ├── requirements.txt         Exact pins the image installs (root requirements.txt includes it)
-├── Dockerfile               linux/arm64 python:3.12-slim (no gcc)
+├── Dockerfile               linux/arm64 python:3.12-slim (no gcc); runs as uid 10001 `app` (the API writes no files)
 ├── routers/
 │   ├── chat.py              B — AgentRunner SSE + 5 tools + read-only Cypher gateway + history + suggested_followups
-│   ├── search.py            A — hybrid BM25+KNN with Cohere reranker
+│   ├── search.py            A — hybrid BM25+KNN (RRF); Cohere reranker only when `settings.rerank_model` is set
 │   ├── insights.py          C — Neptune aggregates + templated summary (JSON, no LLM)
 │   ├── spec_match.py        D — req → candidates + standards subgraph
 │   ├── compliance.py        E — REACH-SVHC / RoHS substance check (compliant | non_compliant | insufficient_data)
@@ -33,7 +33,7 @@ api/
 │   ├── supplier_rfm.py      I — RFM scoring with tier weighting
 │   ├── eight_d.py           J — SSE: Neptune→KB→Bedrock 8D writer (Haiku)
 │   ├── esg_cbam.py          K — Scope 1/2/3 + CBAM 환산
-│   ├── pdm.py               L — Telemetry threshold alarms + recos
+│   ├── pdm.py               L — Telemetry sensors + per-metric threshold alarms (readings simulated, flagged)
 │   ├── objects.py           Knowledge graph object explorer (22 classes, registry-derived synthetic subgraphs)
 │   ├── ops.py               5-area ops console (ingest/guardrail/memory/eval/trace)
 │   └── auth.py              Cognito login (OAuth state) / callback / logout / whoami
@@ -42,7 +42,7 @@ api/
 │   └── sse.py              SSE event Pydantic discriminator — phase/delta/tool_*/guardrail/suggested_followups/stop
 └── services/
     ├── agent.py             AgentRunner (Sonnet 5.5 converse_stream + tool loop + guardrail checks, trace ring buffer)
-    ├── guardrails.py        ApplyGuardrail wrapper — check() → GuardrailVerdict
+    ├── guardrails.py        ApplyGuardrail wrapper — check() → GuardrailVerdict (long text checked in chunks)
     ├── followups.py         Haiku 4.5 follow-up question generator (persona KPI tones, 5s budget)
     ├── neptune.py           openCypher client (SigV4, pooled session) + list_prop() / flatten helpers
     ├── search.py            OpenSearch hybrid_search (BM25+KNN+RRF, AWSV4SignerAuth)
@@ -87,7 +87,9 @@ api/
   streaming; blocked → warning delta + `stop(guardrail_intervened)`.
   `detected` (detect-mode topics) → "탐지(모니터링)" + `guardrail detected`
   log line for `/ops/guardrail`. Exceptions fail open with a `log` event —
-  never emit "passed" without a real check. ADR-011
+  never emit "passed" without a real check. `guardrails.check` screens the
+  whole text in 20K-char chunks (200 overlap): blocked on the first blocked
+  chunk, `detected` is the union — nothing is truncated. ADR-011
 - **Read-only Cypher gateway** — `_tool_neptune` in `routers/chat.py`
   applies a regex deny-list (CREATE / DELETE / DETACH DELETE / SET / REMOVE
   / MERGE / DROP / FOREACH / LOAD CSV / CALL db./dbms./apoc.write) to the raw
@@ -111,7 +113,11 @@ api/
   `COGNITO_CLIENT_ID`) + `token_use == "id"`; failures return a generic
   `401 {"error": "invalid token"}`. `/api/auth/login` issues the OAuth
   `state` cookie (`mfg_oauth_state`); `/callback` 400s on mismatch.
-  `/api/auth/*` is exempt from the middleware
+  `/api/auth/*` is exempt from the middleware. JWKS: a failed refresh keeps
+  the cached keys; an unknown `kid` refetches at most once per 60 s; with
+  no keys at all the middleware answers `503` + `Retry-After`
+  (`JwksUnavailable`), not 401. `verify` runs in the threadpool (it can
+  block on the JWKS fetch)
 - **Conversation history** — `ChatRequest.history` (earlier turns, oldest
   first) → `AgentRunner.run_stream(..., history=)` → `history_messages()`
   (complete pairs only, clipped, ≤ `HISTORY_MAX_PAIRS` / `HISTORY_MAX_CHARS`,
@@ -134,8 +140,17 @@ api/
   `chat.py` calls `api/services/followups.py` with the accumulated assistant
   text + persona, generates 3 short Korean questions tuned to the active
   persona's KPI tone, and emits a `suggested_followups` SSE event right
-  before `stop`. Failures / the 5s budget degrade to `[]` (never raised
-  mid-stream)
+  before `stop`. Only for turns that stopped with `end_turn` (a blocked,
+  failed or truncated answer gets none). Failures / the 5s budget degrade
+  to `[]` (never raised mid-stream)
+- **Request bounds** — `ChatRequest.persona` is a `Literal` of the five
+  personas (it is formatted into the system prompt), `msg` ≤ 4,000 chars,
+  `session_id` ≤ 200. Search / spec / substitute / insights / RFM bound
+  their text fields and `top_n`; out-of-range input is a 422, not a query
+- **`/healthz` reports failed routers** — a router that fails to import is
+  logged with its traceback and listed in `_failed_routers`; `/healthz` then
+  answers `503 {"status": "degraded", "failed_routers": [...]}` so the ALB
+  check fails and the ECS circuit breaker rolls the deploy back
 
 ## Gotchas
 
@@ -157,6 +172,14 @@ api/
 - **Compliance "no data" ≠ compliant** — `status: insufficient_data`
   (`compliant: null`) when a component declares no substances; the chat
   `compliance_check` tool goes through the same `evaluate_component` lookup
+  with `synthesize_missing=False`: an unknown id is `not_found`, a failed
+  lookup `lookup_failed` — the model never gets a made-up verdict. The REST
+  path still synthesizes a component for the demo, flagged `_synthetic`
+- **PdM readings are simulated** — the graph holds Telemetry metadata
+  only (sensor, metric, unit, plant). `pdm.py` draws alarm values around
+  per-metric thresholds (`_THRESHOLDS`) and marks them (`alerts_simulated`,
+  `simulated`); the web shows "시뮬레이션 값". Real readings need a
+  generator + registry change and a graph reload
 - **AOSS data plane is permission-gated** — the dev EC2 role can list
   collections but not query indices; only the API / loader task roles can
   (principals declared in `infra-cdk/lib/ai-stack.ts`). Test ingestion

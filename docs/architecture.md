@@ -84,7 +84,7 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   names).
 
 ### Query / API
-- FastAPI 0.162 (Python 3.12) — 16 routers (12 scenarios A–L + objects +
+- FastAPI 0.168 (Python 3.12) — 16 routers (12 scenarios A–L + objects +
   ops + auth + health). SSE for chat / 8D; the other scenarios are JSON.
 - Chat is multi-turn without server state: the web sends the completed
   turns as `history`; the agent replays ≤ 6 pairs as text and

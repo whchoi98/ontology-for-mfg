@@ -42,6 +42,38 @@ the `mfg_oauth_state` cookie. Old edge + new API = every edge-initiated
 login fails. New edge + old API still works (old `/login` and `/callback`
 ignore `state`), so this order is also safe to roll back.
 
+### CloudFront → ALB origin verification (`X-Origin-Verify`)
+
+The ALB listener answers 403 unless a request carries the `X-Origin-Verify`
+header CloudFront adds (`infra-cdk/lib/origin-verify.ts`). EdgeStack sends
+it, ComputeStack matches it; both read the value from Secrets Manager at
+deploy time, so the two stacks must always be deployed from a revision that
+contains `origin-verify.ts`.
+
+- **Secret** — `ontology-mfg/dev/cloudfront-origin-verify` (plain
+  SecretString) in `ap-northeast-2`, with a replica under the same name in
+  `us-east-1` (EdgeStack resolves it there). Check the replica is `InSync`:
+  ```bash
+  aws secretsmanager describe-secret --region ap-northeast-2 \
+    --secret-id ontology-mfg/dev/cloudfront-origin-verify \
+    --query 'ReplicationStatus[].[Region,Status]' --output text
+  ```
+- **Order** — EdgeStack first, then ComputeStack. Both resolve the same
+  secret, so the header CloudFront sends and the value the listener rules
+  match stay equal throughout.
+- **Never deploy EdgeStack from a revision without `origin-verify.ts`**
+  (`main` before `security/cf-origin-verify` is merged): the update removes
+  the header from the distribution and the ALB answers 403 to everything.
+- **First rollout** — the live listener and distribution were changed by
+  hand on 2026-11-11 (default 403, `/api/*` rule at priority 10 and a
+  header-only forward rule at priority 50000). Before the first CDK deploy,
+  confirm the secret holds the same value the live distribution sends;
+  after ComputeStack succeeds (its web rule is priority 100), delete the
+  hand-made priority-50000 rule.
+- **Changing the value** — there is no rotation procedure yet: a new value
+  reaches CloudFront and the listener at different times, so a plain
+  redeploy has a window of 403s. Plan a two-value listener condition first.
+
 ## Pre-flight checks
 
 ```bash

@@ -10,8 +10,9 @@ migration helpers.
   builds + pushes only tags not yet in ECR, writes
   `/ontology-mfg-dev/image-tag/{api,web}` in SSM, runs `cdk deploy
   ontology-mfg-dev-compute --exclusively --force`, restores the previous SSM
-  values if the stack update fails, then prints tag digest vs running
-  digests. Refuses a dirty tree (`ALLOW_DIRTY=1` → `<sha>-dirty-<utc>`).
+  values if the stack update fails or a tag write fails half-way (ERR trap
+  around the write loop), then prints tag digest vs running digests.
+  Refuses a dirty tree (`ALLOW_DIRTY=1` → `<sha>-dirty-<utc>`).
   `--only api|web`, `--tag <tag>` (rollback, no build). Procedure:
   `docs/runbooks/deploy-production.md`
 - `label_communities.py` — Read `graphify-out/graph.json`, group nodes by
