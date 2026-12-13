@@ -1,10 +1,12 @@
 # CHANGELOG.md
 
-## Unreleased — 2026-12-13 (UI redesign)
+## 0.8.0 — 2026-12-13 (UI redesign · readable graphs · maintenance review)
 
-The web UI rebuilt on one set of tokens, and the graphs made readable. No
-version bump; nothing here is deployed yet. The pass follows the "unslop"
-method by Damir Sokolovsky (@heydamir, CC BY 4.0).
+Two passes since 0.7.1. The web UI is rebuilt on one set of tokens and the
+graphs are laid out so they can be read; that pass follows the "unslop"
+method by Damir Sokolovsky (@heydamir, CC BY 4.0). Before it, a review of
+the API, the web app, the CDK stacks and CI (PR #1), listed under
+"Review" below.
 
 ### Design system
 - `app/globals.css`: one graphite ramp (`ink-*`), one accent (selection,
@@ -74,8 +76,10 @@ method by Damir Sokolovsky (@heydamir, CC BY 4.0).
 - `/lane`: the "PLAIN" regulation chip matched no lane.
 - `/ops/eval`: the text said p95, the figure is the average.
 - Guided tour: two steps described controls that do not exist.
+- No tab icon: every page asked for `/favicon.ico` and got a 404.
+  `app/icon.svg` is the sidebar mark.
 
-### Tests
+### Tests added with the redesign
 - `tests/integration/test_web_ontology_meta.py` ties `ontology-meta.ts`
   (labels, domains, node counts, relationships) to the registry and the
   generated dataset.
@@ -84,12 +88,7 @@ method by Damir Sokolovsky (@heydamir, CC BY 4.0).
   fit, detail card, empty state), spec fields. pytest: spec subgraph
   standards, `/api/healthz`.
 
-## Unreleased — 2026-12-13 (maintenance review)
-
-A review pass over the API, the web app, the CDK stacks and CI. No version
-bump; nothing here is deployed yet.
-
-### CI was failing on two jobs
+### Review — CI was failing on two jobs
 - web `npm audit --omit=dev --audit-level=high` (dompurify high, next
   moderate) → Next 16.5.1, Tailwind 4.3.5 and patch bumps; audit now 0.
 - cdk `npm audit --audit-level=high` (cross-spawn critical) → aws-cdk-lib
@@ -97,7 +96,7 @@ bump; nothing here is deployed yet.
 - Workflow: `permissions: contents: read`, checkout / setup-python /
   setup-node v7, `npm run lint` added to the web job.
 
-### API
+### Review — API
 - `/api/chat`: `persona` is validated (it is formatted into the system
   prompt), `msg` ≤ 4,000 chars; follow-up questions only after `end_turn`;
   the stream generator closes cleanly when the client disconnects.
@@ -124,7 +123,7 @@ bump; nothing here is deployed yet.
   `Dataset.update` in `tests/ontology/test_upload.py`), httpx 0.29,
   opensearch-py 3.
 
-### Web
+### Review — web
 - 「중단」 on `/chat`, Manny and `/eight-d`: cancels the stream, keeps what
   arrived, marks the turn as stopped (never replayed as context).
 - `/pdm` and `/esg` read the fields the API returns — they rendered "-" for
@@ -148,7 +147,7 @@ bump; nothing here is deployed yet.
   contract-tested) and `/spec` does not submit an empty requirement, so the
   new input bounds no longer surface as a raw 422.
 
-### Infra and scripts
+### Review — infra and scripts
 - Observability: task-count alarms read `ECS/ContainerInsights` (the web
   alarm had no data in `AWS/ECS`), new API task-count alarm, guardrail-block
   metric from a log metric filter.
@@ -160,7 +159,7 @@ bump; nothing here is deployed yet.
   `docs/`, `tests/` are out of the Docker build context.
 - `docs/runbooks/deploy-production.md`: origin-verify prerequisites.
 
-Tests: pytest 411 (+31), vitest 117 (+39), cdk Jest 53 (+5).
+Tests since 0.7.1: pytest 419 (+39), vitest 135 (+57), cdk Jest 53 (+5).
 
 ## 0.7.1 — 2026-10-26 (chat progress streaming)
 

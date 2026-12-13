@@ -14,7 +14,7 @@ from api.middleware_auth import CognitoBearerAuth
 logging.basicConfig(level=settings.log_level)
 log = logging.getLogger("mfg.api")
 
-app = FastAPI(title="ontology-mfg api", version="0.7.1")
+app = FastAPI(title="ontology-mfg api", version="0.8.0")
 
 app.add_middleware(
     CORSMiddleware,
