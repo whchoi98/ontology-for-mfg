@@ -32,7 +32,11 @@ app.add_middleware(CognitoBearerAuth, exempt_paths=["/healthz", "/docs", "/opena
 _failed_routers: list[str] = []
 
 
+# Two paths, one answer: the ALB target group checks /healthz directly (no auth);
+# CloudFront only routes /api/* to this service, so the web's validation page reads
+# the same status at /api/healthz, behind the login like every other /api route.
 @app.get("/healthz")
+@app.get("/api/healthz", include_in_schema=False)
 def healthz():
     if _failed_routers:
         return JSONResponse(
