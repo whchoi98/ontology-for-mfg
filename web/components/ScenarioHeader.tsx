@@ -1,6 +1,6 @@
 "use client";
 // Per-scenario top header — shows scenario badge (A-L), Korean title,
-// technology pipeline (BM25/KNN/RRF/Reranker/Cypher/etc.), active persona.
+// technology pipeline (BM25/KNN/RRF/Cypher/etc.), active persona.
 // Used by all 12 scenario pages + objects/[type] explorer.
 
 import { useActivePersona } from "@/lib/persona-context";
@@ -8,7 +8,7 @@ import { useActivePersona } from "@/lib/persona-context";
 interface Props {
   scenario?: string;          // "A" .. "L" (omit for objects/meta pages)
   title: string;              // 의미 검색
-  tech: string;               // 자연어 → BM25 + Cohere KNN + ... → 1-hop 그래프
+  tech: string;               // 자연어 → BM25 + Titan v2 KNN + ... → 1-hop 그래프
   wow?: boolean;              // show WOW badge (A/B/H/J wow moments)
   showPersona?: boolean;      // default true
   rightSlot?: React.ReactNode;// optional extras (counts, toggle buttons)

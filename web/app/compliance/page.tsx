@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CheckCircle, HelpCircle, XCircle } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useActivePersona } from "@/lib/persona-context";
+import { useLatestRequest } from "@/lib/use-latest-request";
 import type { Persona } from "@/lib/types";
 import { ScenarioHeader } from "@/components/ScenarioHeader";
 
@@ -76,9 +77,9 @@ type Sample = { label: string; persona: Persona; value: string; };
 
 const COMPLIANCE_SAMPLES: Sample[] = [
   { label: "AMZN-CMP-IC-00001 RoHS+REACH 검증", persona: "quality",   value: "AMZN-CMP-IC-00001" },
-  { label: "Lead 함유 부품 식별 (CAS 7439-92-1)", persona: "quality",   value: "COMP-MCU-001" },
-  { label: "AEC-Q100 Grade 2 미달 부품",          persona: "engineer",  value: "COMP-SEN-001" },
-  { label: "SVHC 244개 매핑 자동 검증",           persona: "quality",   value: "COMP-CAP-001" },
+  { label: "납 함유 부품 (CAS 7439-92-1)",         persona: "quality",   value: "AMZN-CMP-MOT-00008" },
+  { label: "프탈레이트 함유 PCB (DIBP · DEHP)",    persona: "engineer",  value: "AMZN-CMP-PCB-00029" },
+  { label: "RoHS 제한 난연제 PBDE 함유",           persona: "quality",   value: "AMZN-CMP-POW-00201" },
 ];
 
 const PERSONA_TONE: Record<Persona, string> = {
@@ -98,22 +99,30 @@ const PERSONA_LABEL: Record<Persona, string> = {
 };
 
 export default function CompliancePage() {
-  const { active, setActive } = useActivePersona();
+  const { setActive } = useActivePersona();
   const [componentId, setComponentId] = useState("");
   const [result, setResult] = useState<ComplianceResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const beginRequest = useLatestRequest();
 
   async function run(id: string) {
     if (!id.trim()) return;
+    // The 검사 button stays enabled while a check runs, so two checks can
+    // overlap. Only the newest one may write the verdict — an older, slower
+    // response must not replace it with another part's result.
+    const isCurrent = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      setResult(toResult((await api.compliance(id)) as ComplianceResponse));
+      const r = toResult((await api.compliance(id)) as ComplianceResponse);
+      if (!isCurrent()) return;
+      setResult(r);
     } catch (e) {
+      if (!isCurrent()) return;
       setError(`규제 검사 실패 — ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }
 
@@ -127,7 +136,7 @@ export default function CompliancePage() {
       <ScenarioHeader scenario="E" title="규제 준수 검사" tech="Cypher 부품 조회 → REACH-SVHC + RoHS 6+4 + AEC-Q100/200 결정론적 검증 엔진" />
       <div className="flex-1 mx-auto w-full max-w-4xl px-6 py-6">
         <h1 className="text-2xl font-bold text-ink-50 mb-1">규제 준수 검사</h1>
-        <p className="text-sm text-ink-400 mb-4">REACH SVHC / RoHS / PFAS / AEC-Q 준수 여부 즉시 확인</p>
+        <p className="text-sm text-ink-400 mb-4">부품의 물질 선언을 REACH SVHC / RoHS 제한 물질 목록과 대조</p>
 
         {result === null && !loading && (
           <div className="mb-5">
@@ -159,6 +168,7 @@ export default function CompliancePage() {
           <input
             className="flex-1 bg-ink-800 border border-ink-700 rounded-md px-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500"
             placeholder="예: AMZN-CMP-IC-00001"
+            aria-label="검사할 부품 ID"
             value={componentId}
             onChange={(e) => setComponentId(e.target.value)}
           />

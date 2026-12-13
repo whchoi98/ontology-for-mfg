@@ -174,14 +174,16 @@ export default function LanePage() {
   function toggleMode(m: string) {
     setModeFilter((prev) => {
       const next = new Set(prev);
-      next.has(m) ? next.delete(m) : next.add(m);
+      if (next.has(m)) next.delete(m);
+      else next.add(m);
       return next;
     });
   }
   function toggleReg(r: string) {
     setRegFilter((prev) => {
       const next = new Set(prev);
-      next.has(r) ? next.delete(r) : next.add(r);
+      if (next.has(r)) next.delete(r);
+      else next.add(r);
       return next;
     });
   }

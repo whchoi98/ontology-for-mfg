@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { PersonaProvider } from "@/lib/persona-context";
 
 const h = vi.hoisted(() => ({
@@ -145,5 +145,213 @@ describe("W5 — sample chips use their own persona; no overlapping submits", ()
 
     d.resolve({ summary: "Scope 3 비중이 가장 큼" });
     expect(await screen.findByText("Scope 3 비중이 가장 큼", {}, WAIT)).toBeTruthy();
+  });
+});
+
+/** Lets the promise callbacks queued by a resolved request run inside act(). */
+async function settle() {
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+}
+
+describe("latest request wins — an overlapping older response is dropped", () => {
+  it("compliance — a slow first check does not replace the verdict of the second", async () => {
+    const first = deferred<Record<string, unknown>>();
+    const second = deferred<Record<string, unknown>>();
+    h.api.compliance.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderWithPersona(<CompliancePage />);
+    const input = screen.getByPlaceholderText("예: AMZN-CMP-IC-00001");
+
+    fireEvent.change(input, { target: { value: "AMZN-CMP-IC-00001" } });
+    fireEvent.click(screen.getByRole("button", { name: "검사" }));
+    fireEvent.change(input, { target: { value: "AMZN-CMP-IC-00002" } });
+    fireEvent.click(screen.getByRole("button", { name: "검사 중..." }));
+    await waitFor(() => expect(h.api.compliance).toHaveBeenCalledTimes(2), WAIT);
+
+    second.resolve({ status: "non_compliant", compliant: false, violations: [], component: { id: "AMZN-CMP-IC-00002" } });
+    expect(await screen.findByText("부적합 (Non-Compliant)", {}, WAIT)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "검사" })).toBeTruthy();
+
+    // The first check answers last: its "적합" must not overwrite part 00002's verdict.
+    first.resolve({ status: "compliant", compliant: true, violations: [], component: { id: "AMZN-CMP-IC-00001" } });
+    await settle();
+    expect(screen.queryByText("적합 (Compliant)")).toBeNull();
+    expect(screen.getByText("부적합 (Non-Compliant)")).toBeTruthy();
+    expect(screen.getByText(/AMZN-CMP-IC-00002/)).toBeTruthy();
+  });
+
+  it("compliance — a late failure of the first check does not put an error over the second", async () => {
+    const first = deferred<Record<string, unknown>>();
+    h.api.compliance
+      .mockReturnValueOnce(first.promise.then(() => { throw new Error("/compliance → 504"); }))
+      .mockResolvedValueOnce({ status: "compliant", compliant: true, violations: [] });
+    renderWithPersona(<CompliancePage />);
+    const input = screen.getByPlaceholderText("예: AMZN-CMP-IC-00001");
+
+    fireEvent.change(input, { target: { value: "AMZN-CMP-IC-00001" } });
+    fireEvent.click(screen.getByRole("button", { name: "검사" }));
+    fireEvent.change(input, { target: { value: "AMZN-CMP-IC-00002" } });
+    fireEvent.click(screen.getByRole("button", { name: "검사 중..." }));
+    expect(await screen.findByText("적합 (Compliant)", {}, WAIT)).toBeTruthy();
+
+    first.resolve({});
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("적합 (Compliant)")).toBeTruthy();
+  });
+
+  it("pdm — the older plant's answer neither shows nor ends the loading state", async () => {
+    const first = deferred<Record<string, unknown>>();
+    const second = deferred<Record<string, unknown>>();
+    h.api.pdm.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderWithPersona(<PdmPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "조회" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "공장 선택" }), { target: { value: "AMZN-PLANT-018" } });
+    fireEvent.click(screen.getByRole("button", { name: "조회 중..." }));
+    await waitFor(() => expect(h.api.pdm).toHaveBeenCalledTimes(2), WAIT);
+    expect(h.api.pdm.mock.calls.map((c) => c[0])).toEqual(["AMZN-PLANT-001", "AMZN-PLANT-018"]);
+
+    first.resolve({ sensors: [{ sensor_id: "SENSOR-OLD", metric: "rpm", unit: "rpm", plant_id: "AMZN-PLANT-001" }], alerts: [] });
+    await settle();
+    expect(screen.queryByText("SENSOR-OLD")).toBeNull();
+    expect(screen.getByRole("button", { name: "조회 중..." })).toBeTruthy();
+
+    second.resolve({ sensors: [{ sensor_id: "SENSOR-NEW", metric: "rpm", unit: "rpm", plant_id: "AMZN-PLANT-018" }], alerts: [] });
+    expect(await screen.findByText("SENSOR-NEW", {}, WAIT)).toBeTruthy();
+    expect(screen.queryByText("SENSOR-OLD")).toBeNull();
+    expect(screen.getByRole("button", { name: "조회" })).toBeTruthy();
+  });
+
+  it("rfm — the earlier tier's ranking does not overwrite the newer one", async () => {
+    const first = deferred<Record<string, unknown>>();
+    const second = deferred<Record<string, unknown>>();
+    h.api.rfm.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderWithPersona(<RfmPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "분석" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "협력사 Tier" }), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "분석 중..." }));
+    await waitFor(() => expect(h.api.rfm).toHaveBeenCalledTimes(2), WAIT);
+
+    second.resolve({ tier: 2, ranked: [{ id: "SUP-2", name: "Tier2 협력사", composite: 0.9 }] });
+    expect(await screen.findAllByText("Tier2 협력사", {}, WAIT)).not.toHaveLength(0);
+    first.resolve({ tier: 1, ranked: [{ id: "SUP-1", name: "Tier1 협력사", composite: 0.8 }] });
+    await settle();
+    expect(screen.queryByText("Tier1 협력사")).toBeNull();
+    expect(screen.getAllByText("Tier2 협력사")).not.toHaveLength(0);
+  });
+});
+
+describe("pdm — real API shape and simulated alarms (L)", () => {
+  it("marks simulated alarms and renders value / threshold in the sensor's unit", async () => {
+    h.api.pdm.mockResolvedValue({
+      sensors: [
+        { sensor_id: "AMZN-SENSOR-00001", metric: "temp_c", unit: "°C", plant_id: "AMZN-PLANT-001" },
+        { sensor_id: "AMZN-SENSOR-00002", metric: "rpm", unit: "rpm", plant_id: "AMZN-PLANT-001" },
+        { sensor_id: "AMZN-SENSOR-00003", metric: "vibration_rms_g", unit: "g", plant_id: "AMZN-PLANT-001" },
+      ],
+      alerts: [
+        {
+          sensor_id: "AMZN-SENSOR-00001", metric: "temp_c", unit: "°C", plant_id: "AMZN-PLANT-001",
+          value: 92.4, threshold: 85, severity: "CRITICAL", simulated: true,
+          message: "temp_c 92.4°C — 임계값 85.0°C 초과", ts: "2026-12-13T00:00:00+00:00",
+        },
+        {
+          sensor_id: "AMZN-SENSOR-00003", metric: "vibration_rms_g", unit: "g", plant_id: "AMZN-PLANT-001",
+          value: 1.17, threshold: 1.2, severity: "WARNING", simulated: true,
+          message: "vibration_rms_g 1.17g — 임계값 1.2g 근접", ts: "2026-12-13T00:00:00+00:00",
+        },
+      ],
+      alerts_simulated: true,
+      _synthetic: false,
+    });
+    renderWithPersona(<PdmPage />);
+    fireEvent.click(screen.getByRole("button", { name: "조회" }));
+
+    expect(await screen.findByText("시뮬레이션 값", {}, WAIT)).toBeTruthy();
+    // The default option is a real Plant id (AMZN-PLANT-NNN), not the old PLANT-KR-01.
+    expect(h.api.pdm).toHaveBeenCalledWith("AMZN-PLANT-001");
+    expect(screen.getByText(/실제 설비 상태가 아닙니다/)).toBeTruthy();
+    expect(screen.queryByText(/즉시 점검 필요/)).toBeNull();
+    expect(screen.getByText("측정값 92.4 °C / 임계값 85 °C")).toBeTruthy();
+    expect(screen.getByText("측정값 1.17 g / 임계값 1.2 g")).toBeTruthy();
+    expect(screen.getByText("측정값 (시뮬레이션)")).toBeTruthy();
+
+    // Sensor table: alarm state per sensor; a sensor without an alarm has no value.
+    const hot = screen.getAllByText("AMZN-SENSOR-00001").map((el) => el.closest("tr")).find(Boolean)!;
+    expect(within(hot).getByText("임계 초과")).toBeTruthy();
+    expect(within(hot).getByText("92.4 °C")).toBeTruthy();
+    const quiet = screen.getByText("AMZN-SENSOR-00002").closest("tr")!;
+    expect(within(quiet).getByText("알람 없음")).toBeTruthy();
+    expect(within(quiet).getByText("—")).toBeTruthy();
+    const near = screen.getAllByText("AMZN-SENSOR-00003").map((el) => el.closest("tr")).find(Boolean)!;
+    expect(within(near).getByText("임계 근접")).toBeTruthy();
+    // Sensor list came from the graph → no synthetic notice.
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("survives missing alert fields and flags a synthetic sensor list", async () => {
+    h.api.pdm.mockResolvedValue({
+      sensors: [{ sensor_id: "AMZN-SENSOR-00009", metric: null, unit: null, plant_id: null }],
+      alerts: [{ sensor_id: "AMZN-SENSOR-00009", message: "임계값 근접" }],
+      _synthetic: true,
+    });
+    renderWithPersona(<PdmPage />);
+    fireEvent.click(screen.getByRole("button", { name: "조회" }));
+
+    expect(await screen.findByRole("status", {}, WAIT)).toBeTruthy();
+    expect(screen.getByText("임계값 근접")).toBeTruthy();
+    // No simulation flag in this response → no marker, the plain alarm heading.
+    expect(screen.queryByText("시뮬레이션 값")).toBeNull();
+    expect(screen.getByText(/알람 1건 발생/)).toBeTruthy();
+  });
+});
+
+describe("esg — real API shape (K)", () => {
+  it("sums each scope over the returned plants and lists them, without turning gaps into 0", async () => {
+    h.api.esg.mockResolvedValue({
+      plants: {
+        "AMZN-PLANT-001": { region: "KR", scope_1: 1000.5, scope_2: 2000, scope_3: 300 },
+        "AMZN-PLANT-018": { region: "VN", scope_1: 500, scope_2: null, scope_3: 200 },
+      },
+      cbam_steel_per_100t_eur: 14800,
+      _synthetic: false,
+    });
+    renderWithPersona(<EsgPage />);
+    fireEvent.click(screen.getByRole("button", { name: "조회" }));
+
+    expect(await screen.findByText("1,500.5 tCO₂e", {}, WAIT)).toBeTruthy();
+    expect(h.api.esg).toHaveBeenCalledWith(undefined); // 전체 공장
+    expect(screen.getByText("2,000 tCO₂e")).toBeTruthy();
+    expect(screen.getByText("500 tCO₂e")).toBeTruthy();
+    expect(screen.getByText("€14,800")).toBeTruthy();
+
+    const row = screen.getByText("AMZN-PLANT-018").closest("tr")!;
+    expect(within(row).getByText("VN")).toBeTruthy();
+    expect(within(row).getByText("—")).toBeTruthy();   // scope 2 missing
+    expect(within(row).getByText("700")).toBeTruthy(); // 500 + 200
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("sends the selected real plant id and flags synthetic values", async () => {
+    h.api.esg.mockResolvedValue({
+      plants: { "AMZN-PLANT-023": { region: "MX", scope_1: 10, scope_2: 20, scope_3: 30 } },
+      cbam_steel_per_100t_eur: null,
+      _synthetic: true,
+    });
+    renderWithPersona(<EsgPage />);
+    fireEvent.change(screen.getByRole("combobox", { name: "공장 선택" }), { target: { value: "AMZN-PLANT-023" } });
+    fireEvent.click(screen.getByRole("button", { name: "조회" }));
+
+    expect(await screen.findByRole("status", {}, WAIT)).toBeTruthy();
+    expect(h.api.esg).toHaveBeenCalledWith("AMZN-PLANT-023");
+    expect(screen.getByText("10 tCO₂e")).toBeTruthy();
+  });
+
+  it("says so when no plant comes back", async () => {
+    h.api.esg.mockResolvedValue({ plants: {}, cbam_steel_per_100t_eur: 14800, _synthetic: false });
+    renderWithPersona(<EsgPage />);
+    fireEvent.click(screen.getByRole("button", { name: "조회" }));
+    expect(await screen.findByText("조회된 공장 배출 데이터가 없습니다.", {}, WAIT)).toBeTruthy();
   });
 });

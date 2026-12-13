@@ -224,7 +224,7 @@ export function CytoscapeView({ graph, anchorIds = NO_ANCHORS, onNodeTap, height
             <h4 className="text-sm font-semibold text-accent-300">
               {String(selected.data.label ?? "Node")}
             </h4>
-            <button onClick={() => setSelected(null)} className="text-ink-400 hover:text-ink-200 transition ml-2 shrink-0">
+            <button type="button" onClick={() => setSelected(null)} aria-label="노드 상세 닫기" className="text-ink-400 hover:text-ink-200 transition ml-2 shrink-0">
               <X className="w-4 h-4" />
             </button>
           </div>

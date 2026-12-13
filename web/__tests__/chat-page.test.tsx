@@ -47,6 +47,16 @@ function emit(s: Stream, ev: Ev) {
 const ENGINEER_SAMPLE = "AMZN-CMP-IC-00001 부품의 AEC-Q100 인증 상태 알려줘";
 const BUYER_SAMPLE = "1차 협력사 중 OTD 95% 이상 + 단가 인하 가능 후보";
 
+function questionBox() {
+  return screen.getByPlaceholderText(/페르소나로 질문하기/) as HTMLInputElement;
+}
+
+function ask(text: string) {
+  fireEvent.change(questionBox(), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "전송" }));
+  return h.streams[h.streams.length - 1];
+}
+
 beforeEach(() => {
   h.streams.length = 0;
   localStorage.clear();
@@ -76,12 +86,14 @@ describe("ChatPage", () => {
     fireEvent.click(screen.getByRole("button", { name: literal(BUYER_SAMPLE) }));
     const s = h.streams[0];
     expect(s.persona).toBe("buyer");
-    expect(screen.getByRole("button", { name: "응답 중…" })).toBeTruthy();
+    // While streaming, the send button is replaced by the stop button.
+    expect(screen.getByRole("button", { name: "중단" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "전송" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "flip-persona" }));
     expect(s.cancel).toHaveBeenCalled();
     // Streaming state is released immediately — the form is usable again.
-    expect(screen.queryByRole("button", { name: "응답 중…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "중단" })).toBeNull();
     expect((screen.getByPlaceholderText(/페르소나로 질문하기/) as HTMLInputElement).disabled).toBe(false);
 
     // Late events from the cancelled stream must not leak into the new session.
@@ -129,12 +141,6 @@ describe("ChatPage", () => {
 });
 
 describe("ChatPage conversation context", () => {
-  function ask(text: string) {
-    fireEvent.change(screen.getByPlaceholderText(/페르소나로 질문하기/), { target: { value: text } });
-    fireEvent.click(screen.getByRole("button", { name: "전송" }));
-    return h.streams[h.streams.length - 1];
-  }
-
   it("sends completed turns as history and skips blocked ones", () => {
     renderChat();
     const first = ask("IC-00001 협력사는?");
@@ -167,5 +173,91 @@ describe("ChatPage conversation context", () => {
     const next = ask("Q2");
     expect(next.history).toEqual([]);
     expect(next.sessionId).not.toBe(first.sessionId);
+  });
+});
+
+describe("ChatPage stop button", () => {
+  it("중단 cancels the stream, keeps the partial answer with a marker and frees the form", () => {
+    renderChat();
+    fireEvent.click(screen.getByRole("button", { name: literal(BUYER_SAMPLE) }));
+    const s = h.streams[0];
+    emit(s, { type: "delta", text: "협력사 목록을 조회합니다." });
+    emit(s, { type: "tool_call", name: "neptune_query", args: { cypher: "MATCH (s:Supplier) RETURN s" } });
+    expect(screen.getByTestId("agent-tool-step").textContent).toContain("실행 중");
+
+    const stopButton = screen.getByRole("button", { name: "중단" });
+    fireEvent.click(stopButton);
+    // The stop button must be removed, not turned into the submit button: a reused
+    // <button> gets type="submit" during the click and a real browser then submits
+    // the form (jsdom does not reproduce that, so pin the element identity instead).
+    expect(stopButton.isConnected).toBe(false);
+    expect(s.cancel).toHaveBeenCalledTimes(1);
+
+    // What already arrived stays; the turn is marked as stopped, not as failed.
+    expect(screen.getByText("협력사 목록을 조회합니다.")).toBeTruthy();
+    expect(screen.getByTestId("chat-stopped").textContent).toContain("중단됨");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // No spinner is left behind: the running tool card is closed, nothing "waits".
+    expect(screen.getByTestId("agent-tool-step").textContent).not.toContain("실행 중");
+    expect(screen.queryByTestId("agent-waiting")).toBeNull();
+    expect(screen.queryByText("다음 단계…")).toBeNull();
+
+    // The form is usable again and focus is back in the question box.
+    expect(screen.queryByRole("button", { name: "중단" })).toBeNull();
+    expect(screen.getByRole("button", { name: "전송" })).toBeTruthy();
+    expect(questionBox().disabled).toBe(false);
+    expect(document.activeElement).toBe(questionBox());
+
+    // Events of the cancelled stream — including its own stop(aborted) — are dropped.
+    emit(s, { type: "delta", text: "늦게 도착한 토큰" });
+    emit(s, { type: "suggested_followups", items: ["늦은 칩"] });
+    emit(s, { type: "stop", reason: "aborted" });
+    expect(screen.queryByText(/늦게 도착한 토큰/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "늦은 칩" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByTestId("chat-stopped")).toHaveLength(1);
+  });
+
+  it("a stopped turn is never replayed as history; the session and earlier context stay", () => {
+    renderChat();
+    const first = ask("IC-00001 협력사는?");
+    emit(first, { type: "delta", text: "SUP-0007, SUP-0019" });
+    emit(first, { type: "stop", reason: "end_turn" });
+
+    const stopped = ask("단가도 비교해줘");
+    emit(stopped, { type: "delta", text: "단가를 비교하면" });
+    fireEvent.click(screen.getByRole("button", { name: "중단" }));
+    expect(stopped.cancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("chat-context-hint").textContent).toContain("이전 대화 1개");
+
+    const third = ask("두 번째 협력사는?");
+    expect(third.sessionId).toBe(first.sessionId);
+    expect(third.history).toEqual([
+      { role: "user", content: "IC-00001 협력사는?" },
+      { role: "assistant", content: "SUP-0007, SUP-0019" },
+    ]);
+    // The earlier stopped bubble keeps its marker; the new one has none.
+    expect(screen.getAllByTestId("chat-stopped")).toHaveLength(1);
+  });
+
+  it("a turn the server finished shows neither the stop button nor the marker", () => {
+    renderChat();
+    const s = ask("Q1");
+    emit(s, { type: "delta", text: "A1" });
+    emit(s, { type: "stop", reason: "end_turn" });
+    expect(screen.queryByRole("button", { name: "중단" })).toBeNull();
+    expect(screen.queryByTestId("chat-stopped")).toBeNull();
+  });
+
+  it("the conversation is exposed as a polite live log that is busy while streaming", () => {
+    renderChat();
+    const log = screen.getByRole("log", { name: "대화 내용" });
+    expect(log.getAttribute("aria-live")).toBe("polite");
+    expect(log.getAttribute("aria-busy")).toBe("false");
+    const s = ask("Q1");
+    expect(log.getAttribute("aria-busy")).toBe("true");
+    emit(s, { type: "stop", reason: "end_turn" });
+    expect(log.getAttribute("aria-busy")).toBe("false");
+    expect(screen.getByRole("textbox", { name: "에이전트에게 보낼 질문" })).toBeTruthy();
   });
 });

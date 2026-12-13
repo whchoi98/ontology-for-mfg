@@ -18,7 +18,7 @@ const META: Record<string, {
 }> = {
   ingest:    { ko: "데이터 적재",         desc: "Neptune 노드/엣지 + OpenSearch 인덱스 카운트", icon: Database },
   guardrail: { ko: "가드레일",            desc: "Bedrock Guardrail 4 토픽 (IP·경쟁사·규제·유해화학) + intervention 로그", icon: ShieldCheck },
-  memory:    { ko: "메모리 히스토리",     desc: "AgentCore Memory (DynamoDB 폴백) — 세션별 short-term 이벤트", icon: Brain },
+  memory:    { ko: "메모리 히스토리",     desc: "세션 메모리 (DynamoDB) — memory_save 도구가 저장한 세션별 사실", icon: Brain },
   eval:      { ko: "평가 결과",           desc: "30 mfg-domain 검색 쿼리 pass rate + p95 latency", icon: Activity },
   trace:     { ko: "도구 호출 트레이스",  desc: "대화형 에이전트 도구 호출 timeline — 최근 200개 (per-instance ring)", icon: ListTree },
 };
@@ -75,27 +75,42 @@ function IngestView() {
   }
   useEffect(() => { load(); }, []);
   if (loading && !data) return <p className="text-sm text-ink-400">로딩 중…</p>;
-  if (error) return <ErrorBox msg={error} />;
-  if (!data) return null;
-  const labels = Object.entries(data.neptune).filter(([k]) => !k.startsWith(":")).sort((a, b) => b[1] - a[1]);
-  const edges = Object.entries(data.neptune).filter(([k]) => k.startsWith(":")).sort((a, b) => b[1] - a[1]);
+  if (!data) {
+    // First load failed — keep the retry reachable instead of a dead-end error.
+    return (
+      <div className="space-y-3">
+        <RefreshButton onClick={load} loading={loading} />
+        {error && <ErrorBox msg={error} />}
+      </div>
+    );
+  }
+  const counts = Object.entries(data.neptune ?? {});
+  const byCountDesc = (a: [string, unknown], b: [string, unknown]) => countOf(b[1]) - countOf(a[1]);
+  const labels = counts.filter(([k]) => !k.startsWith(":")).sort(byCountDesc);
+  const edges = counts.filter(([k]) => k.startsWith(":")).sort(byCountDesc);
   return (
     <div className="space-y-5">
       <RefreshButton onClick={load} loading={loading} />
+      {error && <ErrorBox msg={error} />}
+      {data.synthetic && (
+        <div role="status" className="px-3 py-2 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs">
+          Neptune 또는 OpenSearch에 연결하지 못해 샘플 수치를 표시합니다. 실제 적재 건수가 아닙니다.
+        </div>
+      )}
       <Section title="OpenSearch Serverless">
         <div className="grid grid-cols-2 gap-3">
-          <Stat label="총 도큐먼트" value={data.opensearch_docs.toLocaleString()} />
-          <Stat label="인덱스" value={data.opensearch_index} mono />
+          <Stat label="총 도큐먼트" value={fmtCount(data.opensearch_docs)} />
+          <Stat label="인덱스" value={data.opensearch_index ?? "—"} mono />
         </div>
       </Section>
       <Section title={`Neptune Nodes (${labels.length} labels)`}>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-          {labels.map(([k, v]) => <Stat key={k} label={k} value={v.toLocaleString()} />)}
+          {labels.map(([k, v]) => <Stat key={k} label={k} value={fmtCount(v)} />)}
         </div>
       </Section>
       <Section title={`Neptune Edges (${edges.length} relationships)`}>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-          {edges.map(([k, v]) => <Stat key={k} label={k.slice(1)} value={v.toLocaleString()} mono />)}
+          {edges.map(([k, v]) => <Stat key={k} label={k.slice(1)} value={fmtCount(v)} mono />)}
         </div>
       </Section>
     </div>
@@ -122,6 +137,7 @@ function GuardrailView() {
         <select
           value={minutes}
           onChange={(e) => setMinutes(Number(e.target.value))}
+          aria-label="조회 기간"
           className="rounded-md border border-ink-700 bg-ink-900 text-ink-100 px-3 py-1.5 text-xs"
         >
           {[15, 60, 360, 1440].map((m) => <option key={m} value={m}>지난 {m}분</option>)}
@@ -204,6 +220,7 @@ function MemoryView() {
           value={sid}
           onChange={(e) => setSid(e.target.value)}
           placeholder="session_id (예: mfg_engineer_abc123…)"
+          aria-label="세션 ID"
           className="flex-1 rounded-md border border-ink-700 bg-ink-900 text-ink-100 px-3 py-1.5 text-xs font-mono"
         />
         <button
@@ -266,8 +283,14 @@ function EvalView() {
       <p className="text-sm text-ink-400">로딩 중… (라이브 실행은 30s+ 소요)</p>
     );
   }
-  if (error) return <ErrorBox msg={error} />;
-  if (!data) return null;
+  if (!data) {
+    return (
+      <div className="space-y-3">
+        <RefreshButton onClick={() => load(false)} loading={loading} />
+        {error && <ErrorBox msg={error} />}
+      </div>
+    );
+  }
   const passPct = (data.pass_rate * 100).toFixed(0);
   return (
     <div className="space-y-4">
@@ -290,6 +313,7 @@ function EvalView() {
           cached at {new Date(data.cached_at_unix * 1000).toLocaleTimeString()}
         </span>
       </div>
+      {error && <ErrorBox msg={error} />}
       <div className="grid grid-cols-3 gap-3">
         <Stat label="Pass Rate" value={`${passPct}%`} />
         <Stat label="Passes" value={`${data.passes} / ${data.total}`} />
@@ -334,8 +358,14 @@ function TraceView() {
   }
   useEffect(() => { load(); }, []);
   if (loading && !data) return <p className="text-sm text-ink-400">로딩 중…</p>;
-  if (error) return <ErrorBox msg={error} />;
-  if (!data) return null;
+  if (!data) {
+    return (
+      <div className="space-y-3">
+        <RefreshButton onClick={load} loading={loading} />
+        {error && <ErrorBox msg={error} />}
+      </div>
+    );
+  }
   const filtered = data.events.filter((e) =>
     !filter ||
     e.tool.toLowerCase().includes(filter.toLowerCase()) ||
@@ -350,12 +380,14 @@ function TraceView() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="도구명 / 세션 / 액터 필터"
+          aria-label="트레이스 필터"
           className="rounded-sm bg-ink-800 border border-ink-700 px-3 py-1.5 text-xs text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500 flex-1 max-w-xs"
         />
         <span className="text-xs text-ink-400 ml-auto">
           {filtered.length} / {data.total} 이벤트
         </span>
       </div>
+      {error && <ErrorBox msg={error} />}
       {data.events.length === 0 && (
         <div className="p-4 rounded-sm border border-dashed border-ink-700 text-xs text-ink-500 italic text-center">
           트레이스가 없습니다 — /chat에서 메시지를 보내면 도구 호출이 여기에 기록됩니다.
@@ -388,6 +420,13 @@ function TraceView() {
 }
 
 // ─── shared bits ───────────────────────────────────────────────────────────
+/** A count as the API sent it — a failed or partial query can leave it null. */
+function countOf(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+function fmtCount(v: unknown): string {
+  return typeof v === "number" && Number.isFinite(v) ? v.toLocaleString() : "—";
+}
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
@@ -410,7 +449,7 @@ function Stat({ label, value, mono = false }: { label: string; value: string; mo
 }
 function ErrorBox({ msg }: { msg: string }) {
   return (
-    <div className="p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">
+    <div role="alert" className="p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">
       {msg}
     </div>
   );

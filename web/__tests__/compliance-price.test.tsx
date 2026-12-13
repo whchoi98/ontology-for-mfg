@@ -101,7 +101,7 @@ async function openPrice(body: unknown) {
   h.api.priceSamples.mockResolvedValue({ items: [] });
   h.api.price.mockResolvedValue(body);
   renderWithPersona(<PricePage />);
-  fireEvent.click(screen.getByRole("button", { name: /AMZN-CMP-IC-00001 4 협력사/ }));
+  fireEvent.click(screen.getByRole("button", { name: /AMZN-CMP-IC-00001 3개 협력사/ }));
   expect(await screen.findByText("IC 부품 00001", {}, WAIT)).toBeTruthy();
 }
 

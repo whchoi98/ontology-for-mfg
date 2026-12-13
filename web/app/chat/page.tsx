@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Download, FileText, RotateCcw } from "lucide-react";
+import { AlertTriangle, Download, FileText, RotateCcw, Square } from "lucide-react";
 import { chatStream } from "@/lib/api-client";
 import { type AgentStep, answerText, applyStepEvent } from "@/lib/agent-steps";
 import { type ChatTurn, historyFrom, isCompleteStop } from "@/lib/chat-history";
@@ -22,6 +22,8 @@ type ChatMessage = {
   error?: string;
   /** Stopped with end_turn — only such answers are replayed as context (lib/chat-history). */
   complete?: boolean;
+  /** The user pressed 「중단」: the partial answer stays on screen but is never `complete`. */
+  stopped?: boolean;
 };
 type Phase = { name: string; detail?: string };
 type Sample = { label: string; persona: Persona };
@@ -102,6 +104,10 @@ export default function ChatPage() {
   // has reset the session, so it runs under the new persona + session id.
   const queuedRef = useRef<{ text: string; persona: Persona } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Set by 「중단」: once the input is enabled again, focus moves there (the
+  // stop button the user just pressed is replaced by the send button).
+  const refocusRef = useRef(false);
 
   function abortStream() {
     streamIdRef.current += 1;
@@ -135,6 +141,12 @@ export default function ChatPage() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, streaming]);
 
+  useEffect(() => {
+    if (streaming || !refocusRef.current) return;
+    refocusRef.current = false;
+    inputRef.current?.focus();
+  }, [streaming]);
+
   function sendMessage(text: string) {
     startStream(text, active, sessionId, historyFrom(messages));
   }
@@ -148,6 +160,23 @@ export default function ChatPage() {
     setPhases([]);
     setFollowups([]);
     setSessionId(newSessionId(active));
+  }
+
+  /** 「중단」 — cancel the in-flight answer and keep what already arrived.
+   *  abortStream() bumps the stream token, so the `stop(aborted)` that the
+   *  cancelled stream still delivers (and any late delta) is dropped; the turn
+   *  is closed here instead. It never becomes `complete`, so historyFrom()
+   *  leaves it out of the context of later questions. */
+  function stopStream() {
+    if (!cancelRef.current) return;
+    abortStream();
+    refocusRef.current = true;
+    setStreaming(false);
+    setMessages((m) => patchLastAssistant(m, (last) => {
+      // Closes a tool card that was still running (no spinner left behind).
+      const steps = applyStepEvent(last.steps ?? [], { type: "stop", reason: "aborted" });
+      return { ...last, steps, text: answerText(steps), stopped: true };
+    }));
   }
 
   function sendSample(p: Sample) {
@@ -255,8 +284,12 @@ export default function ChatPage() {
     messages.forEach((m, i) => {
       lines.push(`## ${i + 1}. ${m.role === "user" ? "사용자" : "에이전트"}`);
       lines.push("");
-      lines.push(m.text || (m.error ? `> ⚠️ ${m.error}` : "_(빈 메시지)_"));
+      lines.push(m.text || (m.error ? `> ⚠️ ${m.error}` : m.stopped ? "" : "_(빈 메시지)_"));
       lines.push("");
+      if (m.stopped) {
+        lines.push("_(사용자가 응답을 중단함)_");
+        lines.push("");
+      }
       if (m.role === "assistant" && m.toolLogs && m.toolLogs.length > 0) {
         lines.push(`<details><summary>도구 호출 ${m.toolLogs.length}건</summary>`);
         lines.push("");
@@ -299,7 +332,8 @@ export default function ChatPage() {
       return {
         badge: `${i + 1}.`,
         title: isUser ? "사용자" : "에이전트",
-        body: m.text || m.error || "(빈 메시지)",
+        body: [m.text || m.error || (m.stopped ? "" : "(빈 메시지)"), m.stopped ? "(사용자가 응답을 중단함)" : ""]
+          .filter(Boolean).join("\n\n"),
         footer: toolFooter,
         accentColor: isUser ? "#3b82f6" : "#10b981",
       };
@@ -329,7 +363,7 @@ export default function ChatPage() {
       <ScenarioHeader
         scenario="B"
         title="대화형 에이전트"
-        tech="Bedrock Converse + AgentCore Memory 멀티턴 + Tool-use (search·neptune·kb·compliance·memory) + Guardrails 4토픽 → SSE"
+        tech="Bedrock Converse (Sonnet 5.5) 멀티턴 + Tool-use (search·neptune·kb·compliance·memory) + Guardrails 4토픽 → SSE"
       />
 
       <div className="flex-1 mx-auto max-w-7xl w-full px-6 py-6 grid lg:grid-cols-[1fr_360px] gap-6">
@@ -385,19 +419,36 @@ export default function ChatPage() {
             className="flex gap-2 mb-3"
           >
             <input
+              ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={streaming}
+              aria-label="에이전트에게 보낼 질문"
               placeholder={`${PERSONA_LABEL[active]} 페르소나로 질문하기...`}
               className="flex-1 rounded-lg border border-ink-700 bg-ink-900 px-4 py-2 text-sm text-ink-100 outline-hidden focus:ring-2 focus:ring-accent-500 placeholder:text-ink-500 disabled:opacity-50"
             />
-            <button
-              type="submit"
-              disabled={!input.trim() || streaming}
-              className="px-5 py-2 rounded-lg bg-accent-500 text-ink-950 font-semibold disabled:bg-ink-700 disabled:text-ink-400 hover:bg-accent-400 transition"
-            >
-              {streaming ? "응답 중…" : "전송"}
-            </button>
+            {/* Distinct keys: without them React reuses the one <button> and flips its type to
+                "submit" inside the click, so the browser would submit the form on 「중단」. */}
+            {streaming ? (
+              <button
+                key="stop"
+                type="button"
+                onClick={stopStream}
+                title="응답 생성을 중단합니다. 지금까지 받은 내용은 남습니다."
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg border border-red-500/40 bg-red-500/10 text-red-200 font-semibold hover:bg-red-500/20 transition"
+              >
+                <Square className="w-3.5 h-3.5" aria-hidden /> 중단
+              </button>
+            ) : (
+              <button
+                key="send"
+                type="submit"
+                disabled={!input.trim()}
+                className="px-5 py-2 rounded-lg bg-accent-500 text-ink-950 font-semibold disabled:bg-ink-700 disabled:text-ink-400 hover:bg-accent-400 transition"
+              >
+                전송
+              </button>
+            )}
           </form>
           {contextPairs > 0 && (
             <p className="-mt-1 mb-3 text-[11px] text-ink-500" data-testid="chat-context-hint">
@@ -409,8 +460,8 @@ export default function ChatPage() {
           {(streaming || phases.length > 0) && (
             <div className="mb-4 rounded-lg border border-ink-700 bg-ink-900 p-3">
               <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-2">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse-soft" />
-                에이전트 진행 중 — {phases.length}단계
+                <span className={`inline-block w-1.5 h-1.5 rounded-full ${streaming ? "bg-orange-500 animate-pulse-soft" : "bg-ink-500"}`} />
+                {streaming ? "에이전트 진행 중" : "에이전트 단계"} — {phases.length}단계
               </div>
               <ol className="flex flex-wrap items-center gap-2">
                 {phases.map((p, i) => {
@@ -463,7 +514,14 @@ export default function ChatPage() {
           )}
 
           {/* Chat history */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto space-y-4 pr-2">
+          <div
+            ref={scrollRef}
+            role="log"
+            aria-live="polite"
+            aria-busy={streaming}
+            aria-label="대화 내용"
+            className="flex-1 overflow-y-auto space-y-4 pr-2"
+          >
             {messages.map((m, i) => (
               <div
                 key={i}
@@ -483,6 +541,12 @@ export default function ChatPage() {
                   <div role="alert" className="mt-2 flex items-start gap-1.5 text-xs rounded-sm border border-red-500/30 bg-red-500/10 text-red-300 px-2.5 py-1.5 whitespace-pre-wrap">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <span>{m.error}</span>
+                  </div>
+                )}
+                {m.stopped && (
+                  <div data-testid="chat-stopped" className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-400">
+                    <Square className="w-3 h-3 shrink-0" aria-hidden />
+                    <span>중단됨 (이후 질문의 맥락에서 제외)</span>
                   </div>
                 )}
               </div>
@@ -514,7 +578,7 @@ export default function ChatPage() {
 
         {/* ═══ Right: tool log ═══ */}
         <aside className="border-l border-ink-700 pl-4 lg:h-[calc(100vh-160px)] lg:overflow-y-auto">
-          <h2 className="text-sm font-semibold mb-3 text-ink-100">도구 호출 로그 (Gateway)</h2>
+          <h2 className="text-sm font-semibold mb-3 text-ink-100">도구 호출 로그</h2>
           {toolLog.length === 0 && (
             <p className="text-xs text-ink-500 italic">아직 도구 호출이 없습니다.</p>
           )}

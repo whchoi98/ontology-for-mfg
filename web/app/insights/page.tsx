@@ -41,7 +41,7 @@ const PERSONA_LABEL: Record<Persona, string> = {
 interface PhaseChip { name: string; label: string; tone: string; }
 const PHASE_META: Record<string, { label: string; tone: string }> = {
   neptune: { label: "Neptune 집계", tone: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200" },
-  bedrock: { label: "Sonnet 4.6 분석", tone: "border-orange-500/40 bg-orange-500/10 text-orange-200" },
+  summary: { label: "템플릿 요약", tone: "border-orange-500/40 bg-orange-500/10 text-orange-200" },
 };
 
 function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
@@ -87,8 +87,8 @@ export default function InsightsPage() {
       setPhases([{ name: "neptune", ...neptuneMeta }]);
       await sleep(300);
       if (!current()) return;
-      const bedrockMeta = PHASE_META.bedrock;
-      setPhases((p) => [...p, { name: "bedrock", ...bedrockMeta }]);
+      const summaryMeta = PHASE_META.summary;
+      setPhases((p) => [...p, { name: "summary", ...summaryMeta }]);
 
       const r = (await api.insights(text, persona)) as {
         summary?: string;
@@ -147,7 +147,7 @@ export default function InsightsPage() {
     }
     if (summary) {
       sections.push({
-        badge: "분석", title: "Sonnet 4.6 요약",
+        badge: "분석", title: "분석 요약",
         body: summary, accentColor: "#a855f7",
       });
     }
@@ -168,7 +168,7 @@ export default function InsightsPage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <ScenarioHeader scenario="C" title="인사이트" tech="Neptune 집계 + Sonnet 4.6 분석 (마크다운 스트리밍) + Code Interpreter 차트 + Cytoscape 드릴다운" />
+      <ScenarioHeader scenario="C" title="인사이트" tech="Neptune 집계 + 질문 유형별 템플릿 요약 (Markdown) + KPI · 막대 차트" />
       <div className="flex-1 mx-auto w-full max-w-4xl px-6 py-6">
         <div className="flex items-start justify-between gap-3 mb-1">
           <h1 className="text-2xl font-bold text-ink-50">인사이트</h1>
@@ -183,7 +183,7 @@ export default function InsightsPage() {
             </button>
           )}
         </div>
-        <p className="text-sm text-ink-400 mb-4">Neptune 집계 + Sonnet 4.6 스트리밍 + Code Interpreter 차트</p>
+        <p className="text-sm text-ink-400 mb-4">Neptune 집계 + 템플릿 요약 + KPI · 차트</p>
 
         {!summary && kpis.length === 0 && !loading && (
           <div className="mb-5">

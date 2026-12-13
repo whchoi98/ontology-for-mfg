@@ -41,7 +41,6 @@ const PHASE_TONES: Record<string, string> = {
   bm25:    "border-blue-500/40    bg-blue-500/10    text-blue-200",
   knn:     "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
   rrf:     "border-amber-500/40   bg-amber-500/10   text-amber-200",
-  rerank:  "border-rose-500/40    bg-rose-500/10    text-rose-200",
   neptune: "border-violet-500/40  bg-violet-500/10  text-violet-200",
 };
 
@@ -75,19 +74,21 @@ export default function SearchPage() {
     setPhases([]);
 
     try {
-      // Simulate pipeline phase chips while awaiting real API
+      // The request starts now; the chips below only illustrate the server-side
+      // stages while it runs, so they add no latency. The no-op catch keeps a
+      // rejection during the animation from being reported as unhandled — the
+      // `await pending` below still throws into this try's catch.
+      const pending = api.search(query, persona);
+      pending.catch(() => {});
       setPhases([{ name: "bm25", label: "BM25 (Nori 한글)", tone: PHASE_TONES.bm25 }]);
       await sleep(150);
       if (!current()) return;
-      setPhases((p) => [...p, { name: "knn", label: "Cohere embed-v3 KNN", tone: PHASE_TONES.knn }]);
+      setPhases((p) => [...p, { name: "knn", label: "Titan v2 KNN", tone: PHASE_TONES.knn }]);
       await sleep(150);
       if (!current()) return;
       setPhases((p) => [...p, { name: "rrf", label: "RRF fusion", tone: PHASE_TONES.rrf }]);
-      await sleep(150);
-      if (!current()) return;
-      setPhases((p) => [...p, { name: "rerank", label: "Bedrock Reranker", tone: PHASE_TONES.rerank }]);
 
-      const r = await api.search(query, persona);
+      const r = await pending;
       if (!current()) return;
       setHits((r.hits ?? []) as Record<string, unknown>[]);
       setPhases((p) => [...p, { name: "neptune", label: "Neptune subgraph", tone: PHASE_TONES.neptune }]);
@@ -107,12 +108,12 @@ export default function SearchPage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <ScenarioHeader scenario="A" title="의미 검색" tech="자연어 → BM25 (Nori 한글) + Cohere KNN 하이브리드 + RRF fusion + Bedrock Reranker → Neptune 1-hop 그래프" />
+      <ScenarioHeader scenario="A" title="의미 검색" tech="자연어 → BM25 (Nori 한글) + Titan v2 KNN 하이브리드 + RRF fusion → Neptune 1-hop 그래프" />
 
       <div className="flex-1 mx-auto w-full max-w-7xl px-6 py-6 grid grid-cols-1 xl:grid-cols-2 gap-6">
         <div>
           <h1 className="text-2xl font-bold text-ink-50 mb-1">의미 검색</h1>
-          <p className="text-sm text-ink-400 mb-4">자연어 → BM25 + Cohere KNN 하이브리드 + Bedrock Reranker → 1-hop 그래프</p>
+          <p className="text-sm text-ink-400 mb-4">자연어 → BM25 + Titan v2 KNN 하이브리드 (RRF) → 1-hop 그래프</p>
 
           {hits.length === 0 && (
             <div className="mb-5">
