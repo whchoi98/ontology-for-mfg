@@ -234,12 +234,42 @@ def test_compliance_tool_reports_missing_substance_data(mock_nep):
     assert out["status"] == "insufficient_data"
 
 
+@patch("api.routers.compliance.get_neptune")
+def test_compliance_tool_gives_no_verdict_for_an_unknown_component(mock_nep):
+    """/api/compliance synthesizes a demo component for an unknown id (~50% "violating").
+    Through the chat tool that would be an invented REACH / RoHS verdict for a typo."""
+    mock_nep.return_value.run_cypher.return_value = []
+    fn = _tool(_build_tools("s1"), "compliance_check")[2]
+    out = fn("compliance_check", {"component_id": "AMZN-CMP-IC-99999"})
+    assert out["status"] == "not_found"
+    assert out["compliant"] is None and out["violations"] == []
+    assert "_synthetic" not in out and "component" not in out
+
+
+@patch("api.routers.compliance.get_neptune")
+def test_compliance_tool_gives_no_verdict_when_the_lookup_fails(mock_nep):
+    mock_nep.side_effect = RuntimeError("NEPTUNE_ENDPOINT not configured")
+    fn = _tool(_build_tools("s1"), "compliance_check")[2]
+    out = fn("compliance_check", {"component_id": "AMZN-CMP-IC-00001"})
+    assert out["status"] == "lookup_failed" and out["compliant"] is None
+
+
+@patch("api.routers.compliance.get_neptune")
+def test_compliance_page_still_falls_back_to_a_synthetic_component(mock_nep):
+    """The REST scenario keeps its synthetic fallback (flagged) so the page never blanks."""
+    mock_nep.return_value.run_cypher.return_value = []
+    body = TestClient(app).post("/api/compliance", json={"component_id": "C-UNKNOWN"}).json()
+    assert body["_synthetic"] is True
+    assert body["status"] in {"compliant", "non_compliant"}
+
+
 def test_compliance_tool_description_is_truthful():
     desc = _tool(_build_tools("s1"), "compliance_check")[1]
     assert "REACH" in desc and "RoHS" in desc
     # The engine does not evaluate AEC-Q qualification — the tool must not claim it.
     assert "AEC-Q rules" not in desc
     assert "not" in desc.lower()
+    assert "not_found" in desc
 
 
 # ─── B13: memory_save session is injected server-side ──────────────────────

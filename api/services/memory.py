@@ -1,8 +1,9 @@
 # api/services/memory.py
-"""AgentCore Memory — emulated via Aurora for now (AgentCore Memory provisioning
-is in scope but Plan 1 deferred KB and similarly defers Memory namespace until
-Bedrock Agents are wired in Plan 2 Task 12). Falls back to DynamoDB-style table
-in Aurora keyed by (session_id, key)."""
+"""Facts the chat `memory_save` tool stores, in DynamoDB keyed by (session_id, key).
+
+Not provisioned yet: the table `ontology-mfg-dev-memory` does not exist and the API task
+role has no DynamoDB grant (api/CLAUDE.md, Gotchas), so both calls raise and the tool
+reports the error to the model. Conversation context does not depend on this (ADR-012)."""
 
 from __future__ import annotations
 
@@ -11,13 +12,10 @@ from datetime import UTC, datetime
 from api.aws_clients import dynamodb
 
 
-# In a full implementation, swap to AgentCore Memory API when available in boto3.
-# For demo, we use Secrets Manager-backed Aurora — but for the mock test, we use boto3
-# client init only, real persistence through Aurora connection is set up in Task 12.
 def save_fact(session_id: str, key: str, value: str) -> None:
     client = dynamodb()  # cached factory — client creation is not thread-safe
     client.put_item(
-        TableName="ontology-mfg-dev-memory",  # provisioned in Plan 2 Task 12 if not present
+        TableName="ontology-mfg-dev-memory",
         Item={
             "session_id": {"S": session_id},
             "key": {"S": key},

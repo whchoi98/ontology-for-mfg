@@ -5,7 +5,7 @@ import logging
 import random
 
 from fastapi import APIRouter, Body
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.schemas import SpecMatchResponse
 from api.services.reranker import rerank
@@ -16,9 +16,9 @@ log = logging.getLogger("mfg.spec_match")
 
 
 class SpecRequest(BaseModel):
-    requirements: str
-    target_product_id: str | None = None
-    top_n: int = 5
+    requirements: str = Field(min_length=1, max_length=2000)
+    target_product_id: str | None = Field(None, max_length=100)
+    top_n: int = Field(5, ge=1, le=50)
 
 
 def _synthesize_candidates(requirements: str, top_n: int) -> list[dict]:

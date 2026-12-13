@@ -7,11 +7,13 @@ router-level guards can authorize per persona.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Iterable
 
 import jwt
 import requests
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -21,8 +23,20 @@ from api.config import settings
 log = logging.getLogger("mfg.auth")
 
 _JWKS_TTL_S = 3600
+# Least time between two JWKS fetches. With keys cached, a failed refresh or an unknown
+# `kid` (a forged token, or a key rotation) must not become one fetch per request; with
+# none cached, requests during an outage fail fast instead of each waiting on a timeout.
+_JWKS_RETRY_S = 60
+_JWKS_COLD_RETRY_S = 5
 # Tolerates clock skew between Cognito and the task — PyJWT rejects an `iat` in the future.
 _LEEWAY_S = 30
+
+
+class JwksUnavailable(Exception):
+    """The pool's signing keys could not be fetched and none are cached.
+
+    An infrastructure failure, not a bad token: the middleware answers 503, because a 401
+    would send every browser into the login redirect while Cognito is unreachable."""
 
 
 class CognitoJwtVerifier:
@@ -30,7 +44,9 @@ class CognitoJwtVerifier:
 
     def __init__(self) -> None:
         self._keys: dict[str, jwt.PyJWK] = {}
-        self._fetched_at: float = 0.0
+        self._fetched_at: float = 0.0  # last successful fetch
+        self._attempted_at: float = 0.0  # last fetch attempt, successful or not
+        self._lock = threading.Lock()  # verify() runs in the threadpool
 
     @property
     def issuer(self) -> str:
@@ -39,13 +55,41 @@ class CognitoJwtVerifier:
             f"/{settings.cognito_user_pool_id}"
         )
 
+    def _fetch_keys(self) -> None:
+        resp = requests.get(f"{self.issuer}/.well-known/jwks.json", timeout=5)
+        resp.raise_for_status()
+        self._keys = {k["kid"]: jwt.PyJWK(k) for k in resp.json().get("keys", [])}
+        self._fetched_at = time.time()
+
     def _signing_key(self, kid: str | None) -> jwt.PyJWK:
-        if not self._keys or time.time() - self._fetched_at >= _JWKS_TTL_S:
-            resp = requests.get(f"{self.issuer}/.well-known/jwks.json", timeout=5)
-            resp.raise_for_status()
-            self._keys = {k["kid"]: jwt.PyJWK(k) for k in resp.json().get("keys", [])}
-            self._fetched_at = time.time()
-        key = self._keys.get(kid) if kid else None
+        with self._lock:
+            now = time.time()
+            # Fetch when there is nothing cached, the cache is an hour old, or the token
+            # names a key we have not seen (Cognito rotated) — but not more often than
+            # the retry gap.
+            wanted = (
+                not self._keys
+                or now - self._fetched_at >= _JWKS_TTL_S
+                or (kid is not None and kid not in self._keys)
+            )
+            gap = _JWKS_RETRY_S if self._keys else _JWKS_COLD_RETRY_S
+            if wanted and now - self._attempted_at >= gap:
+                self._attempted_at = now
+                try:
+                    self._fetch_keys()
+                except Exception as e:
+                    if not self._keys:
+                        raise JwksUnavailable(f"{type(e).__name__}: {e}") from e
+                    # Keep the cached keys: they rarely change, and a failed refresh
+                    # must not sign every user out.
+                    log.warning(
+                        "auth: JWKS refresh failed, keeping %d cached key(s): %s",
+                        len(self._keys),
+                        e,
+                    )
+            if not self._keys:
+                raise JwksUnavailable("JWKS fetch failed moments ago; not retried yet")
+            key = self._keys.get(kid) if kid else None
         if key is None:
             raise jwt.InvalidTokenError("kid not in JWKS")
         return key
@@ -95,10 +139,21 @@ class CognitoBearerAuth(BaseHTTPMiddleware):
             )
             return JSONResponse({"error": "authentication required"}, status_code=401)
         try:
-            claims = verifier.verify(token)
+            # In the threadpool: a JWKS refresh is a blocking HTTP call (up to 5 s) and
+            # this coroutine runs on the event loop that serves every other request.
+            claims = await run_in_threadpool(verifier.verify, token)
         except jwt.PyJWTError as e:
             log.warning("auth: jwt error for %s %s — %s", request.method, request.url.path, e)
             return JSONResponse({"error": "invalid token"}, status_code=401)
+        except JwksUnavailable as e:
+            log.error(
+                "auth: signing keys unavailable for %s %s — %s", request.method, request.url.path, e
+            )
+            return JSONResponse(
+                {"error": "authentication service unavailable"},
+                status_code=503,
+                headers={"Retry-After": str(_JWKS_COLD_RETRY_S)},
+            )
         except Exception as e:
             log.error(
                 "auth: unexpected error for %s %s — %s: %s",

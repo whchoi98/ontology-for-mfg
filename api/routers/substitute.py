@@ -12,7 +12,7 @@ import logging
 import random
 
 from fastapi import APIRouter, Body, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.schemas import SubstituteResponse
 from api.services.neptune import get_neptune, list_prop
@@ -22,9 +22,10 @@ log = logging.getLogger("mfg.substitute")
 
 
 class SubstituteRequest(BaseModel):
-    component_id: str
+    component_id: str = Field(min_length=1, max_length=100)
     same_supplier_ok: bool = False
-    top_n: int = 8
+    # Bounded: `_synth_candidates` loops `top_n` times regardless of what Neptune holds.
+    top_n: int = Field(8, ge=1, le=50)
 
 
 # ─────────────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 # api/routers/esg_cbam.py — Scenario K
 from __future__ import annotations
 
+import logging
 import random
 
 from fastapi import APIRouter, Body
@@ -10,6 +11,7 @@ from api.services.carbon_calc import cbam_calc
 from api.services.neptune import get_neptune
 
 router = APIRouter(tags=["esg_cbam"])
+log = logging.getLogger("mfg.esg")
 
 
 class EsgRequest(BaseModel):
@@ -43,7 +45,8 @@ def esg(req: EsgRequest = Body(...)) -> dict:
             "ORDER BY p.id, c.scope",
             {"id": req.plant_id} if req.plant_id else {},
         )
-    except Exception:
+    except Exception as e:
+        log.warning("ESG carbon-scope query failed: %s", e)
         rows = []
 
     summary: dict = {}
@@ -66,7 +69,8 @@ def esg(req: EsgRequest = Body(...)) -> dict:
             )
             params = {"id": req.plant_id} if req.plant_id else {}
             plants = get_neptune().run_cypher(plants_q, params)
-        except Exception:
+        except Exception as e:
+            log.warning("ESG plant query failed, using synthetic plants: %s", e)
             plants = []
         if not plants:
             # Hard fallback so the UI always renders

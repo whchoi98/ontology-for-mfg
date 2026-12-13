@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Body
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.routers.objects import _synthesize_subgraph
 
@@ -22,9 +22,10 @@ log = logging.getLogger("mfg.search")
 
 
 class SearchRequest(BaseModel):
-    q: str
-    persona: str = "buyer"
-    top_n: int = 10
+    q: str = Field(min_length=1, max_length=500)
+    persona: str = Field("buyer", max_length=32)
+    # Bounded: the synthetic fallback builds `top_n` rows whatever the index returns.
+    top_n: int = Field(10, ge=1, le=50)
 
 
 def _synthetic_subgraph(component_id: str | None) -> dict:

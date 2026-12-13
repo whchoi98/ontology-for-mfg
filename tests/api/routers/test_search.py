@@ -70,3 +70,11 @@ def test_search_neptune_unconfigured_does_not_500(mock_search, mock_rerank, mock
     node_ids = {n["data"]["id"] for n in body["subgraph"]["nodes"]}
     for e in body["subgraph"]["edges"]:
         assert e["data"]["source"] in node_ids and e["data"]["target"] in node_ids
+
+
+def test_search_rejects_out_of_range_input():
+    """`top_n` drives the size of the synthetic fallback; it must be bounded."""
+    client = TestClient(app)
+    assert client.post("/api/search", json={"q": "BGA", "top_n": 100_000_000}).status_code == 422
+    assert client.post("/api/search", json={"q": "BGA", "top_n": 0}).status_code == 422
+    assert client.post("/api/search", json={"q": ""}).status_code == 422

@@ -160,3 +160,10 @@ def test_price_real_rows_with_edge_prices_are_scored(mock_n):
     assert body["summary"]["min_unit_price_usd"] == 2.0
     q = mock_n.return_value.run_cypher.call_args[0][0]
     assert "unit_price_usd" in q
+
+
+def test_rfm_rejects_a_negative_top_n():
+    """`ranked[:-5]` would silently drop the last five suppliers."""
+    client = TestClient(app)
+    assert client.post("/api/supplier-rfm", json={"tier": 1, "top_n": -5}).status_code == 422
+    assert client.post("/api/supplier-rfm", json={"tier": 9}).status_code == 422

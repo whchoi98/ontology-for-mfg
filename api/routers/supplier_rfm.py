@@ -1,16 +1,18 @@
 # api/routers/supplier_rfm.py — Scenario I: 1차/2차 협력사 RFM 점수
 from __future__ import annotations
 
+import logging
 import random
 
 from fastapi import APIRouter, Body
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.schemas import SupplierRfmResponse
 from api.services.neptune import get_neptune
 from api.services.rfm_scorer import rank_suppliers
 
 router = APIRouter(tags=["supplier_rfm"])
+log = logging.getLogger("mfg.supplier_rfm")
 
 _REGIONS = ["KR", "CN", "VN", "MX", "PL", "US", "IN"]
 _PREFIXES = [
@@ -30,8 +32,9 @@ _PREFIXES = [
 
 
 class RfmRequest(BaseModel):
-    tier: int = 1
-    top_n: int = 20
+    tier: int = Field(1, ge=1, le=3)
+    # ge=1: a negative value would slice rows off the *end* of the ranking.
+    top_n: int = Field(20, ge=1, le=100)
 
 
 def _synthesize_suppliers(tier: int) -> list[dict]:
@@ -84,7 +87,8 @@ def rfm(req: RfmRequest = Body(...)) -> dict:
             "LIMIT 100",
             {},
         )
-    except Exception:
+    except Exception as e:
+        log.warning("supplier RFM query failed, using synthetic suppliers: %s", e)
         rows = []
 
     norm: list[dict] = []

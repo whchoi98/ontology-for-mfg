@@ -1,8 +1,9 @@
 # api/services/reranker.py
-"""Bedrock Reranker (Cohere rerank-v3-5) with graceful fallback.
+"""Optional Bedrock reranker (Cohere rerank request shape) with graceful fallback.
 
-If the configured rerank model is not available in the current region,
-falls back to RRF-ordered results with a fake rerank_score based on position.
+Off by default: `MFG_RERANK_MODEL_ID` is empty because no rerank model is offered in
+ap-northeast-2. Without a model, or when the call fails, the documents keep their RRF
+order and get a position-based `rerank_score` so the UI still has a score to show.
 """
 
 from __future__ import annotations
@@ -21,6 +22,9 @@ def rerank(
 ) -> list[dict]:
     if not documents:
         return []
+    if not settings.rerank_model:
+        # Not configured — the expected state, so no Bedrock call and no warning per search.
+        return _rrf_order(documents, top_n)
     try:
         body = json.dumps(
             {
@@ -42,10 +46,14 @@ def rerank(
         return out
     except Exception as exc:
         log.warning("reranker unavailable (%s) — returning RRF order", exc)
-        # Fallback: assign pseudo-scores from position and return top_n
-        result = []
-        for i, doc in enumerate(documents[:top_n]):
-            d = dict(doc)
-            d["rerank_score"] = max(0.0, 1.0 - i * (1.0 / max(top_n, 1)))
-            result.append(d)
-        return result
+        return _rrf_order(documents, top_n)
+
+
+def _rrf_order(documents: list[dict], top_n: int) -> list[dict]:
+    """The first `top_n` documents as given, with a pseudo-score from the position."""
+    result = []
+    for i, doc in enumerate(documents[:top_n]):
+        d = dict(doc)
+        d["rerank_score"] = max(0.0, 1.0 - i * (1.0 / max(top_n, 1)))
+        result.append(d)
+    return result

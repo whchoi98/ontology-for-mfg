@@ -244,3 +244,30 @@ def test_model_chip_label_is_read_from_the_model_id():
     assert _short_model_label("global.anthropic.claude-sonnet-5-5") == "Sonnet 5.5"
     assert _short_model_label("anthropic.claude-opus-5") == "Opus 5"
     assert _short_model_label("") == "Bedrock"
+
+
+@patch("api.routers.pdm.get_neptune")
+def test_pdm_alarms_are_flagged_simulated_even_on_real_sensors(mock_n):
+    """Telemetry nodes hold sensor metadata only — there is no reading in the graph — so
+    the alarms are simulated and must say so, also when the sensor list is real."""
+    mock_n.return_value.run_cypher.return_value = [
+        {"sensor_id": f"AMZN-SENSOR-{i:05d}", "metric": metric, "unit": unit, "plant_id": "P1"}
+        for i, (metric, unit) in enumerate(
+            [("temp_c", "°C"), ("rpm", "rpm"), ("vibration_rms_g", "g"), ("pressure_kpa", "kPa")]
+            * 2,
+            start=1,
+        )
+    ]
+    body = TestClient(app).post("/api/pdm", json={"plant_id": "P1"}).json()
+    assert body["_synthetic"] is False
+    assert body["alerts_simulated"] is True
+    assert 3 <= len(body["alerts"]) <= 5
+    for a in body["alerts"]:
+        assert a["simulated"] is True
+        assert a["severity"] in {"WARNING", "CRITICAL"}
+        assert (a["severity"] == "CRITICAL") == (a["value"] >= a["threshold"])
+        # In the metric's own scale: a temperature alarm is tens of °C, not "1.4 °C".
+        assert 0.9 * a["threshold"] < a["value"] < 1.4 * a["threshold"]
+        assert a["unit"] in a["message"]
+    thresholds = {a["metric"]: a["threshold"] for a in body["alerts"]}
+    assert len(set(thresholds.values())) > 1

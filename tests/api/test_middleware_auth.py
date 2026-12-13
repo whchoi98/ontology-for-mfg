@@ -126,3 +126,71 @@ def test_invalid_tokens_are_rejected(mock_get, token_factory):
     assert r.status_code == 401
     # Do not echo verifier internals back to the client.
     assert r.json() == {"error": "invalid token"}
+
+
+# ─── JWKS cache: outages and key rotation ──────────────────────────────────
+
+
+@patch("api.middleware_auth.requests.get")
+def test_cached_keys_survive_a_failed_refresh(mock_get):
+    """An hour-old cache plus a JWKS outage used to mean 401 for everyone (and a 5 s
+    blocking fetch per request). The cached keys keep working."""
+    mock_get.return_value = jwks_response(SIGNING_KEY)
+    client = _client()
+    client.cookies.set("mfg_id_token", id_token(SIGNING_KEY))
+    assert client.get("/api/private").status_code == 200
+
+    v = middleware_auth.verifier
+    v._fetched_at -= middleware_auth._JWKS_TTL_S + 1  # the cache is now stale
+    v._attempted_at -= middleware_auth._JWKS_TTL_S + 1
+    mock_get.side_effect = ConnectionError("cognito unreachable")
+
+    assert client.get("/api/private").status_code == 200
+    assert client.get("/api/private").status_code == 200
+    # One failed refresh, then no further attempt inside the retry gap.
+    assert mock_get.call_count == 2
+
+
+@patch("api.middleware_auth.requests.get")
+def test_no_keys_and_no_jwks_is_503_not_401(mock_get):
+    """Nothing cached and Cognito unreachable is our outage, not a bad token: 401 would
+    send every browser into the login redirect."""
+    mock_get.side_effect = ConnectionError("cognito unreachable")
+    client = _client()
+    client.cookies.set("mfg_id_token", id_token(SIGNING_KEY))
+    r = client.get("/api/private")
+    assert r.status_code == 503
+    assert r.headers["retry-after"] == str(middleware_auth._JWKS_COLD_RETRY_S)
+    # The next request inside the gap fails fast instead of waiting on another timeout.
+    assert client.get("/api/private").status_code == 503
+    assert mock_get.call_count == 1
+
+
+@patch("api.middleware_auth.requests.get")
+def test_rotated_signing_key_is_picked_up_without_waiting_for_the_ttl(mock_get):
+    old, new = SIGNING_KEY, new_key()
+    mock_get.return_value = jwks_response(old)
+    client = _client()
+    client.cookies.set("mfg_id_token", id_token(old))
+    assert client.get("/api/private").status_code == 200
+
+    # Cognito rotates: tokens now carry a kid the cache has never seen.
+    mock_get.return_value = jwks_response(new, kid="rotated")
+    middleware_auth.verifier._attempted_at -= middleware_auth._JWKS_RETRY_S + 1
+    client.cookies.set("mfg_id_token", id_token(new, kid="rotated"))
+    assert client.get("/api/private").status_code == 200
+    assert mock_get.call_count == 2
+
+
+@patch("api.middleware_auth.requests.get")
+def test_unknown_kid_does_not_refetch_on_every_request(mock_get):
+    """A forged `kid` must not turn each request into an outbound JWKS fetch."""
+    mock_get.return_value = jwks_response(SIGNING_KEY)
+    client = _client()
+    client.cookies.set("mfg_id_token", id_token(SIGNING_KEY))
+    assert client.get("/api/private").status_code == 200  # warm the cache (1 fetch)
+
+    client.cookies.set("mfg_id_token", id_token(new_key(), kid="made-up"))
+    for _ in range(3):
+        assert client.get("/api/private").status_code == 401
+    assert mock_get.call_count == 1  # inside the retry gap: no extra fetch

@@ -1,9 +1,9 @@
 # api/services/eight_d_writer.py
 """8D report writer — Bedrock Converse with tool-use forces all 8 sections.
 
-Uses the same converse() path as the chat agent (which is proven to work via
-SSE smoke tests), instead of legacy invoke_model + tool_choice. converse has
-native tool support across CRIP profiles for Sonnet 4.6.
+Uses Converse with a forced tool call instead of legacy invoke_model + tool_choice;
+Converse has native tool support across cross-region inference profiles. The model is
+`settings.haiku_model` (Haiku 4.5).
 """
 
 from __future__ import annotations
