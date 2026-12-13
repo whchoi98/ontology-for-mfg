@@ -18,11 +18,12 @@ describe("sseErrorText", () => {
 });
 
 describe("stopReasonNotice", () => {
-  it("only flags network failures", () => {
+  it("flags network failures and streams cut off before their stop", () => {
     expect(stopReasonNotice("fetch_error:TypeError: Failed to fetch")).toMatch(/네트워크/);
+    expect(stopReasonNotice("stream_end")).toMatch(/연결이 종료/);
     expect(stopReasonNotice("aborted")).toBeNull();
-    expect(stopReasonNotice("stream_end")).toBeNull();
     expect(stopReasonNotice("end_turn")).toBeNull();
+    expect(stopReasonNotice("ok")).toBeNull();
     expect(stopReasonNotice("error:502")).toBeNull();
     expect(stopReasonNotice(undefined)).toBeNull();
   });

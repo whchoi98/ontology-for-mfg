@@ -38,7 +38,11 @@ export function PersonaSwitch() {
   return (
     <div className="relative" ref={popRef} onBlur={handleBlur}>
       <button
+        type="button"
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-label={`페르소나 선택 — 현재 ${PERSONA_LABEL[active]}`}
         className={[
           'flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-medium transition',
           active !== 'buyer'

@@ -100,14 +100,6 @@ export type SseEvent =
   | ResultEvent
   | StopEvent;
 
-/** Type-narrowing helper for SSE consumers. */
-export function isEvent<T extends SseEvent["type"]>(
-  ev: { type: string; [k: string]: unknown },
-  t: T,
-): ev is Extract<SseEvent, { type: T }> {
-  return ev.type === t;
-}
-
 /** Human-readable text for an `error` event. Backend-emitted errors carry
  *  `content` (and sometimes `result.message`); client-synthesized ones from
  *  `sseStream` (non-2xx) carry `message`. */
@@ -119,12 +111,16 @@ export function sseErrorText(ev: { type: string; [k: string]: unknown }): string
 }
 
 /** Notice for a `stop` that ended the stream abnormally WITHOUT a preceding
- *  `error` event (network drop). `aborted` is user-initiated → no notice;
- *  `error:<status>` / `stream_error` are always preceded by an `error`. */
+ *  `error` event: a network drop (`fetch_error:…`) or a body that closed
+ *  before the server's own stop (`stream_end`). `aborted` is user-initiated →
+ *  no notice; `error:<status>` / `stream_error` are always preceded by an `error`. */
 export function stopReasonNotice(reason: unknown): string | null {
   const r = String(reason ?? "");
   if (r.startsWith("fetch_error")) {
     return "네트워크 오류로 응답이 중단되었습니다. 잠시 후 다시 시도해 주세요.";
+  }
+  if (r === "stream_end") {
+    return "응답이 끝나기 전에 연결이 종료되었습니다. 다시 시도해 주세요.";
   }
   return null;
 }

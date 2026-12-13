@@ -73,14 +73,32 @@ for s in "${services[@]}"; do
 done
 
 declare -A previous
+restore_tags() {
+  local s
+  for s in "${!previous[@]}"; do
+    if aws ssm put-parameter --region "$REGION" --name "/$PREFIX/image-tag/$s" --type String \
+        --value "${previous[$s]}" --overwrite >/dev/null; then
+      echo "!! /$PREFIX/image-tag/$s restored to ${previous[$s]}" >&2
+    else
+      echo "!! could not restore /$PREFIX/image-tag/$s — set it back to ${previous[$s]} by hand" >&2
+    fi
+  done
+}
+
+# Nothing is deployed while the tags are being written, so a failure here (set -e) must
+# not leave one service's parameter on the new tag — the next compute deploy would
+# release it. Put back whatever was already changed.
+trap restore_tags ERR
 for s in "${services[@]}"; do
   param="/$PREFIX/image-tag/$s"
-  previous[$s]=$(aws ssm get-parameter --region "$REGION" --name "$param" \
+  old=$(aws ssm get-parameter --region "$REGION" --name "$param" \
     --query Parameter.Value --output text)
   aws ssm put-parameter --region "$REGION" --name "$param" --type String \
     --value "$tag" --overwrite >/dev/null
-  echo "==> $param: ${previous[$s]} -> $tag"
+  previous[$s]=$old
+  echo "==> $param: $old -> $tag"
 done
+trap - ERR
 
 # --force: the template is usually unchanged between releases; only the resolved SSM
 # value differs, which CloudFormation picks up when it builds the change set.
@@ -89,11 +107,8 @@ if ! (cd infra-cdk && npx cdk deploy "$PREFIX-compute" --exclusively --force \
       --context retailVpcExportName="$RETAIL_VPC_EXPORT" \
       --context privateSubnetIds="$PRIVATE_SUBNETS" \
       --context publicSubnetIds="$PUBLIC_SUBNETS"); then
-  for s in "${services[@]}"; do
-    aws ssm put-parameter --region "$REGION" --name "/$PREFIX/image-tag/$s" --type String \
-      --value "${previous[$s]}" --overwrite >/dev/null
-    echo "!! deploy failed — /$PREFIX/image-tag/$s restored to ${previous[$s]}" >&2
-  done
+  echo "!! deploy failed" >&2
+  restore_tags
   exit 1
 fi
 

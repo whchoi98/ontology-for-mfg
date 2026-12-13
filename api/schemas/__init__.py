@@ -145,8 +145,12 @@ class PdmAlert(_LooseModel):
     sensor_id: str | None = None
     severity: str | None = None
     message: str | None = None
+    value: float | None = None
+    threshold: float | None = None
+    simulated: bool = False
 
 
 class PdmResponse(_LooseModel):
     sensors: list[PdmSensor] = Field(default_factory=list)
     alerts: list[PdmAlert] = Field(default_factory=list)
+    alerts_simulated: bool = False

@@ -73,3 +73,28 @@ def test_eval_fresh_run_does_not_leak_history_into_cache():
     finally:
         ops._eval_cache.clear()
         ops._eval_cache.update(saved)
+
+
+@patch("api.routers.ops.get_search")
+@patch("api.routers.ops.get_neptune")
+def test_ingest_flags_fallback_counts(mock_nep, mock_search):
+    """With Neptune unreachable the panel shows sample counts — flagged, not as live."""
+    mock_nep.side_effect = RuntimeError("NEPTUNE_ENDPOINT not configured")
+    mock_search.side_effect = RuntimeError("no AOSS")
+    status = ops.ingest_status()
+    assert status.synthetic is True
+    assert status.neptune["Component"] == 3000
+
+
+@patch("api.routers.ops.get_search")
+@patch("api.routers.ops.get_neptune")
+def test_ingest_reports_live_counts_unflagged(mock_nep, mock_search):
+    mock_nep.return_value.run_cypher.side_effect = [
+        [{"lbl": "Component", "c": 3000}],
+        [{"rel": "SUPPLIED_BY", "c": 7}],
+    ]
+    mock_search.return_value.client.count.return_value = {"count": 42}
+    status = ops.ingest_status()
+    assert status.synthetic is False
+    assert status.neptune == {"Component": 3000, ":SUPPLIED_BY": 7}
+    assert status.opensearch_docs == 42

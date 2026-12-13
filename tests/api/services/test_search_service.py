@@ -51,6 +51,10 @@ def test_hybrid_returns_top_n(mock_br, mock_os_cls, mock_session):
     svc = HybridSearchService(host="dummy", region="ap-northeast-2")
     hits = svc.hybrid_search("BGA package", top_n=10)
     assert len(hits) >= 1
+    # Both queries leave the 1024-float vector out of the hits (~20 KB each).
+    bodies = [c.kwargs["body"] for c in mock_os.search.call_args_list]
+    assert len(bodies) == 2
+    assert all(b["_source"] == {"excludes": ["embedding"]} for b in bodies)
 
 
 @patch("api.services.search.boto3.Session")

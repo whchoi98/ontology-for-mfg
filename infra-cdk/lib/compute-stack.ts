@@ -8,6 +8,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
+import { ORIGIN_VERIFY_HEADER, originVerifySecretName, originVerifyValue } from './origin-verify';
 
 export interface ComputeStackProps extends StackProps {
   projectName: string;
@@ -16,6 +17,8 @@ export interface ComputeStackProps extends StackProps {
   albSg: ec2.SecurityGroup;
   webSg: ec2.SecurityGroup;
   apiSg: ec2.SecurityGroup;
+  /** Secrets Manager name of the X-Origin-Verify value (default `<project>/<env>/cloudfront-origin-verify`). */
+  originVerifySecretName?: string;
 }
 
 export class ComputeStack extends Stack {
@@ -206,7 +209,20 @@ export class ComputeStack extends Stack {
       securityGroup: albSg,
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
     });
-    const listener = this.alb.addListener('HttpListener', { port: 80, open: false });
+    // Only CloudFront may reach the services. The SG admits only the CloudFront
+    // origin-facing prefix list, but that list covers every distribution in every
+    // account — so each forward rule also requires the X-Origin-Verify header that
+    // EdgeStack's origin sends, and anything else gets the default 403.
+    // Web is priority 100 (not 50000: the out-of-band copy of this rule holds that
+    // priority on the live listener, and a clash fails the deploy with PriorityInUse).
+    const originVerified = elbv2.ListenerCondition.httpHeader(ORIGIN_VERIFY_HEADER, [
+      originVerifyValue(originVerifySecretName(this, projectName, envName, props.originVerifySecretName)),
+    ]);
+    const listener = this.alb.addListener('HttpListener', {
+      port: 80,
+      open: false,
+      defaultAction: elbv2.ListenerAction.fixedResponse(403, { contentType: 'text/plain', messageBody: 'Forbidden' }),
+    });
 
     listener.addTargets('WebTarget', {
       targetGroupName: `${prefix}-tg-web`,
@@ -214,6 +230,8 @@ export class ComputeStack extends Stack {
       protocol: elbv2.ApplicationProtocol.HTTP,
       targets: [webService],
       healthCheck: { path: '/api/health-web', healthyHttpCodes: '200' },
+      priority: 100,
+      conditions: [originVerified],
     });
     listener.addTargets('ApiTarget', {
       targetGroupName: `${prefix}-tg-api`,
@@ -222,7 +240,7 @@ export class ComputeStack extends Stack {
       targets: [apiService],
       healthCheck: { path: '/healthz', healthyHttpCodes: '200' },
       priority: 10,
-      conditions: [elbv2.ListenerCondition.pathPatterns(['/api/*'])],
+      conditions: [elbv2.ListenerCondition.pathPatterns(['/api/*']), originVerified],
     });
 
     Tags.of(this).add('Project', projectName);

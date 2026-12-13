@@ -9,8 +9,11 @@ from typing import Literal
 from api.aws_clients import bedrock_runtime
 from api.config import settings
 
-# ApplyGuardrail bills per 1k-char text unit; chat answers stay well under this.
-_MAX_CHECK_CHARS = 20_000
+# ApplyGuardrail bills per 1k-char text unit. Text longer than one call's worth is
+# checked chunk by chunk — never truncated, or everything past the cut would reach the
+# model (or the user) unscreened. Chunks overlap so a phrase on a boundary is seen whole.
+_CHUNK_CHARS = 20_000
+_CHUNK_OVERLAP = 200
 
 
 @dataclass(frozen=True)
@@ -37,10 +40,16 @@ def apply_guardrail(
     return resp
 
 
-def check(text: str, source: Literal["INPUT", "OUTPUT"]) -> GuardrailVerdict:
-    """Run the configured guardrail on `text`; raises on API failure (caller decides)."""
+def _chunks(text: str) -> list[str]:
+    if len(text) <= _CHUNK_CHARS:
+        return [text]
+    step = _CHUNK_CHARS - _CHUNK_OVERLAP
+    return [text[i : i + _CHUNK_CHARS] for i in range(0, len(text) - _CHUNK_OVERLAP, step)]
+
+
+def _assess(text: str, source: Literal["INPUT", "OUTPUT"]) -> GuardrailVerdict:
     resp = apply_guardrail(
-        text[:_MAX_CHECK_CHARS], source=source, guardrail_version=settings.bedrock_guardrail_version
+        text, source=source, guardrail_version=settings.bedrock_guardrail_version
     )
     hits: list[str] = []
     detected: list[str] = []
@@ -64,3 +73,21 @@ def check(text: str, source: Literal["INPUT", "OUTPUT"]) -> GuardrailVerdict:
         message=message,
         detected=tuple(dict.fromkeys(detected)),
     )
+
+
+def check(text: str, source: Literal["INPUT", "OUTPUT"]) -> GuardrailVerdict:
+    """Run the configured guardrail on all of `text`; raises on API failure (caller decides).
+
+    Blocked as soon as one chunk is blocked; `detected` is the union over the chunks seen."""
+    detected: list[str] = []
+    for chunk in _chunks(text):
+        verdict = _assess(chunk, source)
+        detected.extend(verdict.detected)
+        if verdict.blocked:
+            return GuardrailVerdict(
+                blocked=True,
+                hits=verdict.hits,
+                message=verdict.message,
+                detected=tuple(dict.fromkeys(detected)),
+            )
+    return GuardrailVerdict(blocked=False, detected=tuple(dict.fromkeys(detected)))

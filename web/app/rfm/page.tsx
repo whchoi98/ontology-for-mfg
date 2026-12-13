@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { api } from "@/lib/api-client";
 import { KpiStrip } from "@/components/KpiStrip";
-import { useActivePersona } from "@/lib/persona-context";
+import { useLatestRequest } from "@/lib/use-latest-request";
 import { ScenarioHeader } from "@/components/ScenarioHeader";
 
 interface RfmRow {
@@ -11,31 +11,37 @@ interface RfmRow {
 }
 
 export default function RfmPage() {
-  const { active } = useActivePersona();
   const [tier, setTier] = useState(1);
   const [rows, setRows] = useState<RfmRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const beginRequest = useLatestRequest();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // Changing the tier and pressing 분석 again must not let the earlier
+    // tier's (slower) response overwrite the newer table.
+    const isCurrent = beginRequest();
     setLoading(true);
     setError(null);
     try {
-      await load();
+      const mapped = await load();
+      if (!isCurrent()) return;
+      setRows(mapped);
     } catch (err) {
+      if (!isCurrent()) return;
       setError(`RFM 분석 실패 — ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }
 
-  async function load() {
+  async function load(): Promise<RfmRow[]> {
     // API returns { tier, ranked: [...] } — ranked rows use composite/recency/frequency/monetary
     const r = (await api.rfm(tier)) as { rows?: RfmRow[]; ranked?: RfmRow[] };
     const raw = r.ranked ?? r.rows ?? [];
     // Map API field names: composite → rfm_score (if needed)
-    const mapped = raw.map((row) => {
+    return raw.map((row) => {
       const anyRow = row as unknown as Record<string, unknown>;
       return {
         supplier_id:   String(anyRow.id ?? anyRow.supplier_id ?? ""),
@@ -47,7 +53,6 @@ export default function RfmPage() {
         monetary:      typeof anyRow.monetary   === "number" ? anyRow.monetary   : undefined,
       } as RfmRow;
     });
-    setRows(mapped);
   }
 
   const topRow = rows[0];
@@ -67,6 +72,7 @@ export default function RfmPage() {
         <p className="text-sm text-ink-400 mb-4">Recency·Frequency·Monetary 기반 협력사 등급 분석</p>
         <form onSubmit={submit} className="flex gap-2 mb-6">
           <select
+            aria-label="협력사 Tier"
             className="bg-ink-800 border border-ink-700 rounded-md px-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500"
             value={tier}
             onChange={(e) => setTier(Number(e.target.value))}

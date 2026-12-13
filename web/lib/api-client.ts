@@ -57,25 +57,11 @@ export const api = {
   lanes: () => getJson("/lane"),
   reroute: (event: string) => postJson("/lane/reroute", { event }),
   rfm: (tier = 1, top_n = 20) => postJson("/supplier-rfm", { tier, top_n }),
-  eightD,
   esg: (plant_id?: string) => postJson("/esg", { plant_id }),
   pdm: (plant_id?: string) => postJson("/pdm", { plant_id }),
 };
 
-// ─── New API methods for flat URL structure ──────────────────────────────────
-
-// listPersonas — returns hardcoded 5 mfg personas (no API call)
-export function listPersonas(_n = 5) {
-  return Promise.resolve({
-    items: [
-      { persona_id: "buyer",    label_ko: "Buyer 구매" },
-      { persona_id: "engineer", label_ko: "Engineer R&D" },
-      { persona_id: "quality",  label_ko: "Quality 품질" },
-      { persona_id: "scm",      label_ko: "SCM 공급망" },
-      { persona_id: "plant",    label_ko: "Plant 생산" },
-    ],
-  });
-}
+// ─── Object explorer ─────────────────────────────────────────────────────────
 
 // listObjects — GET /api/objects/<label>?limit=N
 export function listObjects<T = { label: string; items: unknown[] }>(
@@ -91,21 +77,14 @@ export function getObject<T = Record<string, unknown>>(
   return getJson<T>(`/objects/${encodeURIComponent(label)}/${encodeURIComponent(id)}`, signal);
 }
 
-// getOpsTrace — GET /api/ops/trace (fallback on error)
-export async function getOpsTrace(limit = 50) {
-  try {
-    return await getJson<unknown>(`/ops/trace?limit=${limit}`);
-  } catch {
-    return { items: [], error: "trace endpoint not available" };
-  }
-}
-
 // ─── Ops console (typed surface for /ops/[area] page) ────────────────────────
 
 export type IngestStatus = {
   neptune: Record<string, number>;
   opensearch_docs: number;
   opensearch_index: string;
+  /** True when the counts are the API's fallback sample numbers (Neptune / OpenSearch unreachable). */
+  synthetic?: boolean;
 };
 
 export type GuardrailEvent = { timestamp: number; message: string };
@@ -177,16 +156,27 @@ export type StreamEvent = { type: string; [k: string]: unknown };
 
 /** Generic SSE streamer shared by /chat and /eight-d.
  *
- *  Contract: every stream ends with at least one `stop` event, including
- *  the failure paths — non-2xx → `error` + `stop(error:<status>)`, network
- *  failure → `stop(fetch_error:…)`, caller cancel → `stop(aborted)` — so
- *  consumers can always leave their streaming state on `stop`. */
+ *  Contract: every stream ends with exactly one `stop` event — the server's
+ *  own, or a synthetic one on the paths where the server never sent it:
+ *  non-2xx → `error` + `stop(error:<status>)`, network failure →
+ *  `stop(fetch_error:…)`, caller cancel → `stop(aborted)`, body closed
+ *  early → `stop(stream_end)`. Consumers leave their streaming state on it. */
 function sseStream(
   path: string,
   body: unknown,
-  onEvent: (e: StreamEvent) => void,
+  deliver: (e: StreamEvent) => void,
 ): () => void {
   const ctrl = new AbortController();
+  // The first `stop` wins; later ones (a synthetic stop after the server's,
+  // a cancel after the stream already ended) are dropped.
+  let stopped = false;
+  const onEvent = (e: StreamEvent) => {
+    if (e.type === "stop") {
+      if (stopped) return;
+      stopped = true;
+    }
+    deliver(e);
+  };
   fetch(apiUrl(path), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -229,7 +219,8 @@ function sseStream(
     }
     // Flush trailing buffer (last event may have no terminating blank line)
     if (buf.trim()) dispatch(buf);
-    // Ensure streaming ends if stream closes without explicit stop event
+    // The body closed without a `stop` (origin timeout, dropped connection):
+    // end the stream anyway and let the consumer flag the answer as cut off.
     onEvent({ type: "stop", reason: "stream_end" });
   }).catch((err) => {
     if (ctrl.signal.aborted || err?.name === "AbortError") {
@@ -249,26 +240,6 @@ export function eightDStream(
   onEvent: (e: StreamEvent) => void,
 ): () => void {
   return sseStream("/eight-d", { incident_id }, onEvent);
-}
-
-/** Promise wrapper around eightDStream — resolves with the final result payload.
- *  Kept for legacy persona-routed pages that expected a JSON response. New code
- *  should use eightDStream directly to render live progress. */
-function eightD(incident_id: string): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    let final: Record<string, unknown> | null = null;
-    let errMsg: string | null = null;
-    eightDStream(incident_id, (ev) => {
-      if (ev.type === "result") {
-        final = ev as Record<string, unknown>;
-      } else if (ev.type === "error") {
-        errMsg = String(ev.message ?? "8D stream error");
-      } else if (ev.type === "stop") {
-        if (final) resolve(final);
-        else reject(new Error(errMsg ?? `8D stream ended without result (${String(ev.reason ?? "?")})`));
-      }
-    });
-  });
 }
 
 /** Stream one chat turn. `history` = the earlier completed turns, oldest first

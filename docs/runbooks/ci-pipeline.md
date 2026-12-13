@@ -76,7 +76,7 @@ npm ci
 npm test
 ```
 
-The Jest suite (36 tests) locks, among others:
+The Jest suite (53 tests) locks, among others:
 - IAM scope on the ECS task roles (no `Action:*` on `Resource:*`); the API
   task role may only *read* Neptune (`ReadDataViaQuery` / `GetQueryStatus`,
   ADR-002)

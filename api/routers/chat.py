@@ -30,10 +30,19 @@ class ChatTurn(BaseModel):
     content: str = Field(max_length=100_000)
 
 
+# The five personas the web sends. `persona` is formatted into the system prompt, so it
+# must not be free text: anything else is rejected with 422 before a prompt is built.
+Persona = Literal["buyer", "engineer", "quality", "scm", "plant"]
+
+# A question, not a document. Longer input is rejected rather than clipped, so the
+# guardrail always sees exactly what the model would.
+MSG_MAX_CHARS = 4_000
+
+
 class ChatRequest(BaseModel):
-    msg: str
-    session_id: str
-    persona: str = "engineer"
+    msg: str = Field(min_length=1, max_length=MSG_MAX_CHARS)
+    session_id: str = Field(min_length=1, max_length=200)
+    persona: Persona = "engineer"
     # Earlier completed turns, oldest first (ADR-012). The agent keeps only complete
     # pairs and clips them (agent.history_messages); the caps here only reject abuse.
     history: list[ChatTurn] = Field(default_factory=list, max_length=50)
@@ -222,12 +231,14 @@ def _tool_kb(_name: str, args: dict) -> dict:
 
 
 def _tool_compliance(_name: str, args: dict) -> dict:
-    # Same lookup as /api/compliance (Neptune → synthetic fallback) so the
-    # agent never judges a placeholder component with no substance data.
+    # Same Neptune lookup as /api/compliance, so the agent judges the component's real
+    # substance declaration — but without that router's synthetic demo component: an id
+    # the graph does not hold comes back as `not_found`, never as an invented verdict.
     extra = args.get("substances")
     return evaluate_component(
         component_id=args.get("component_id") or None,
         extra_substances=extra if isinstance(extra, list) else None,
+        synthesize_missing=False,
     )
 
 
@@ -308,8 +319,9 @@ _STATIC_TOOLS = [
         "compliance_check",
         "Check a component's declared substances (CAS ids) against the REACH-SVHC and RoHS lists. "
         "Looks the component up in the knowledge graph. Does NOT verify AEC-Q / JEDEC qualification "
-        "(declared standards are only echoed). Returns {status: compliant|non_compliant|insufficient_data, "
-        "compliant: true|false|null, violations[]} — insufficient_data means no substance declaration, not compliant.",
+        "(declared standards are only echoed). Returns {status: compliant|non_compliant|insufficient_data|"
+        "not_found|lookup_failed, compliant: true|false|null, violations[]} — insufficient_data means no "
+        "substance declaration, not compliant; not_found / lookup_failed mean no verdict was made.",
         _tool_compliance,
         {
             "type": "object",
@@ -362,7 +374,8 @@ _SYSTEM_PROMPT_TEMPLATE = (
     "SET / REMOVE / MERGE / DROP — the gateway will reject those.\n"
     "  • Use `kb_retrieve(q)` for datasheet / 8D / regulation context.\n"
     "  • Use `compliance_check(component_id)` for REACH-SVHC / RoHS substance checks "
-    "(it does not verify AEC-Q qualification; `insufficient_data` means no substance data, not compliant).\n"
+    "(it does not verify AEC-Q qualification; `insufficient_data` means no substance data, not compliant; "
+    "`not_found` means the id is not in the graph — say so and do not state a verdict).\n"
     "Never call a tool with empty arguments — every tool requires the listed `required` fields. "
     "If a tool result is empty or errors out, acknowledge briefly and proceed without retrying the same call. "
     "Format output as Markdown when listing items (tables, bullets, **bold** for IDs).\n"
@@ -420,18 +433,27 @@ def chat(req: ChatRequest = Body(...)):
                     # One-shot: even on max_rounds + retry the user sees a
                     # single chip set.
                     emitted_followups = True
-                    answer = "".join(assistant_chunks)
-                    suggestions = generate_followups(answer, req.persona, req.msg)
-                    if suggestions:
-                        yield as_event(
-                            {
-                                "type": "suggested_followups",
-                                "items": suggestions,
-                            }
-                        )
+                    # Only for an answer that finished normally. A blocked question must
+                    # not reach any model (ADR-011) — the follow-up generator is one — and
+                    # a failed or truncated answer has nothing to follow up on.
+                    if event.get("reason") == "end_turn":
+                        answer = "".join(assistant_chunks)
+                        suggestions = generate_followups(answer, req.persona, req.msg)
+                        if suggestions:
+                            yield as_event(
+                                {
+                                    "type": "suggested_followups",
+                                    "items": suggestions,
+                                }
+                            )
                 if etype == "stop":
                     terminated = True
                 yield as_event(event)
+        except GeneratorExit:
+            # The client went away. Nothing more can be sent, and the `finally` below
+            # must not yield: that raises "generator ignored GeneratorExit".
+            terminated = True
+            raise
         except Exception as e:
             # Mid-stream exception — the client otherwise sees a silent
             # connection close and can't tell "done" from "crashed". Emit a

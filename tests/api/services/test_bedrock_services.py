@@ -50,13 +50,27 @@ def test_embed_text_uses_cached_bedrock_client(mock_br):
     mock_br.return_value.invoke_model.assert_called_once()
 
 
+@patch("api.services.reranker.settings.rerank_model", "cohere.rerank-v3-5:0")
 @patch("api.services.reranker.bedrock_runtime")
 def test_rerank(mock_br):
     mock_br.return_value.invoke_model.return_value = {
         "body": MagicMock(read=lambda: b'{"results":[{"index":0,"relevance_score":0.9}]}')
     }
     out = rerank("query", [{"text": "doc1"}], top_n=1)
-    assert out
+    mock_br.return_value.invoke_model.assert_called_once()
+    assert out == [{"text": "doc1", "rerank_score": 0.9}]
+
+
+@patch("api.services.reranker.settings.rerank_model", "")
+@patch("api.services.reranker.bedrock_runtime")
+def test_rerank_without_a_model_keeps_rrf_order_and_calls_nothing(mock_br):
+    """No rerank model is configured in ap-northeast-2 — that is the normal state, not a
+    failure to warn about on every search."""
+    docs = [{"text": "first"}, {"text": "second"}, {"text": "third"}]
+    out = rerank("query", docs, top_n=2)
+    mock_br.assert_not_called()
+    assert [d["text"] for d in out] == ["first", "second"]
+    assert out[0]["rerank_score"] > out[1]["rerank_score"]
 
 
 @patch("api.services.guardrails.bedrock_runtime")
@@ -122,3 +136,43 @@ def test_guardrail_check_reports_detect_mode_hits_without_blocking(mock_br):
     }
     v = check("RoHS 위반 가능성이 있는 부품 목록", source="INPUT")
     assert v.blocked is False and v.detected == ("RegulationViolation",)
+
+
+@patch("api.services.guardrails.bedrock_runtime")
+def test_guardrail_check_screens_all_of_a_long_text(mock_br):
+    """The check used to see only the first 20,000 characters, so anything appended
+    after that reached the model unscreened."""
+    from api.services.guardrails import _CHUNK_CHARS, check
+
+    mock_br.return_value.apply_guardrail.return_value = {"action": "NONE", "assessments": []}
+    text = "가" * (_CHUNK_CHARS * 2) + "꼬리에 붙인 금지 요청"
+    assert check(text, source="INPUT").blocked is False
+
+    sent = [
+        c.kwargs["content"][0]["text"]["text"]
+        for c in mock_br.return_value.apply_guardrail.call_args_list
+    ]
+    assert len(sent) == 3
+    assert all(len(chunk) <= _CHUNK_CHARS for chunk in sent)
+    assert sent[0] == text[:_CHUNK_CHARS]
+    assert sent[-1].endswith("꼬리에 붙인 금지 요청")
+    # Consecutive chunks overlap, so nothing falls between two of them.
+    assert sent[1].startswith(sent[0][-200:])
+
+
+@patch("api.services.guardrails.bedrock_runtime")
+def test_guardrail_check_blocks_when_a_later_chunk_is_blocked(mock_br):
+    from api.services.guardrails import _CHUNK_CHARS, check
+
+    blocked = {
+        "action": "GUARDRAIL_INTERVENED",
+        "outputs": [{"text": "차단"}],
+        "assessments": [{"topicPolicy": {"topics": [{"name": "IPConfidential"}]}}],
+    }
+    mock_br.return_value.apply_guardrail.side_effect = [
+        {"action": "NONE", "assessments": []},
+        blocked,
+    ]
+    v = check("가" * (_CHUNK_CHARS * 3), source="INPUT")
+    assert v.blocked is True and v.hits == ("IPConfidential",) and v.message == "차단"
+    assert mock_br.return_value.apply_guardrail.call_count == 2  # stops at the block

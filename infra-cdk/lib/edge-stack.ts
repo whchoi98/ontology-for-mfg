@@ -7,6 +7,7 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as path from 'path';
 import * as fs from 'fs';
 import { Construct } from 'constructs';
+import { ORIGIN_VERIFY_HEADER, originVerifySecretName, originVerifyValue } from './origin-verify';
 
 export interface EdgeStackProps extends StackProps {
   projectName: string;
@@ -14,6 +15,8 @@ export interface EdgeStackProps extends StackProps {
   albDnsName: string;
   domainName: string;
   hostedZoneName: string;
+  /** Secrets Manager name of the X-Origin-Verify value (default `<project>/<env>/cloudfront-origin-verify`). */
+  originVerifySecretName?: string;
 }
 
 export class EdgeStack extends Stack {
@@ -87,7 +90,14 @@ export class EdgeStack extends Stack {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
         callbackUrls: [`https://${props.domainName}/api/auth/callback`],
-        logoutUrls:   [`https://${props.domainName}/api/auth/logout`],
+        // `/` is where the API's logout sends the browser back (`logout_uri` in
+        // api/routers/auth.py, trailing slash included — Cognito matches exactly). It had
+        // only been added to the live client by hand, so any update of this resource
+        // would have removed it and broken logout.
+        logoutUrls: [
+          `https://${props.domainName}/`,
+          `https://${props.domainName}/api/auth/logout`,
+        ],
       },
     });
     new cognito.UserPoolDomain(this, 'UserPoolDomain', {
@@ -115,11 +125,19 @@ export class EdgeStack extends Stack {
     const cert = acm.Certificate.fromCertificateArn(this, 'Cert', certArn);
 
     // ==== CloudFront Distribution ====
+    // The ALB listener (ComputeStack) forwards only requests carrying X-Origin-Verify and
+    // answers everything else with 403, so dropping this header is a full outage. The
+    // value is resolved here in us-east-1 from a same-name replica of the secret.
+    const originHeaders: Record<string, string> = {
+      [ORIGIN_VERIFY_HEADER]: originVerifyValue(
+        originVerifySecretName(this, projectName, envName, props.originVerifySecretName)),
+    };
     this.distribution = new cloudfront.Distribution(this, 'Distribution', {
       defaultRootObject: '',
       defaultBehavior: {
         origin: new origins.HttpOrigin(albDnsName, {
           protocolPolicy: cloudfront.OriginProtocolPolicy.HTTP_ONLY,
+          customHeaders: originHeaders,
         }),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,

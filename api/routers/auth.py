@@ -16,6 +16,7 @@ import secrets
 import httpx
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from api.config import settings
 from api.middleware_auth import verifier
@@ -133,8 +134,9 @@ async def whoami(request: Request) -> JSONResponse:
     if not token:
         return JSONResponse({"authenticated": False})
     try:
-        # Same verifier (and JWKS cache) as the auth middleware.
-        claims = verifier.verify(token)
+        # Same verifier (and JWKS cache) as the auth middleware; off the event loop for
+        # the same reason (a JWKS refresh is a blocking HTTP call).
+        claims = await run_in_threadpool(verifier.verify, token)
     except Exception:
         return JSONResponse({"authenticated": False})
     return JSONResponse(

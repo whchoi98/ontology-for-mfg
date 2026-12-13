@@ -6,7 +6,7 @@ import random
 from collections import Counter
 
 from fastapi import APIRouter, Body
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.services.neptune import get_neptune
 
@@ -15,9 +15,9 @@ log = logging.getLogger("mfg.insights")
 
 
 class InsightsRequest(BaseModel):
-    question: str
-    persona: str = "buyer"
-    period_weeks: int = 12
+    question: str = Field(max_length=1000)
+    persona: str = Field("buyer", max_length=32)
+    period_weeks: int = Field(12, ge=1, le=104)
 
 
 def _supplier_rows() -> tuple[list[dict], bool]:

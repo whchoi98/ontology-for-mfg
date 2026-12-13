@@ -39,9 +39,9 @@ interface SubResponse {
 type Sample = { label: string; persona: Persona; cid: string };
 const SAMPLES: Sample[] = [
   { label: "AMZN-CMP-IC-00001 EOL 대체",         persona: "engineer", cid: "AMZN-CMP-IC-00001" },
-  { label: "AMZN-CMP-PCB-00002 동일사양",       persona: "buyer",    cid: "AMZN-CMP-PCB-00002" },
-  { label: "AMZN-CMP-DIS-00003 단종 대체",       persona: "engineer", cid: "AMZN-CMP-DIS-00003" },
-  { label: "AMZN-CMP-IC-00007 RoHS 통과 대체",   persona: "quality",  cid: "AMZN-CMP-IC-00007" },
+  { label: "AMZN-CMP-PCB-00030 동일사양",       persona: "buyer",    cid: "AMZN-CMP-PCB-00030" },
+  { label: "AMZN-CMP-DIS-00022 단종 대체",       persona: "engineer", cid: "AMZN-CMP-DIS-00022" },
+  { label: "AMZN-CMP-IC-00585 RoHS 위반 IC 대체", persona: "quality",  cid: "AMZN-CMP-IC-00585" },
 ];
 const PERSONA_TONE: Record<Persona, string> = {
   buyer:    "border-blue-500/40    bg-blue-500/10    text-blue-200",

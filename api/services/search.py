@@ -1,7 +1,8 @@
 # api/services/search.py
-"""Hybrid search: Nori BM25 + Cohere KNN + Reciprocal Rank Fusion + Bedrock Rerank.
+"""Hybrid search: Nori BM25 + Titan v2 KNN, fused with Reciprocal Rank Fusion (k=60).
 
-Mirrors retail's pipeline. RRF k=60 default. Returns Top-N rerank hits.
+Returns the top-N hits in RRF order. An optional Bedrock reranker (`services/reranker.py`,
+off unless `MFG_RERANK_MODEL_ID` is set) is applied by the routers, not here.
 """
 
 from __future__ import annotations
@@ -11,6 +12,10 @@ from opensearchpy import AWSV4SignerAuth, OpenSearch, RequestsHttpConnection
 
 from api.config import settings
 from api.services.embedding import embed_text
+
+# Every document carries its 1024-float `embedding`. Nothing reads it back from a hit, and
+# returning it adds ~20 KB per hit to the search response and the tool results.
+_SOURCE_FILTER = {"excludes": ["embedding"]}
 
 
 class HybridSearchService:
@@ -36,13 +41,21 @@ class HybridSearchService:
         )
 
     def bm25(self, q: str, size: int = 50) -> list[dict]:
-        body = {"query": {"match": {"text": {"query": q, "analyzer": "nori_korean"}}}, "size": size}
+        body = {
+            "query": {"match": {"text": {"query": q, "analyzer": "nori_korean"}}},
+            "size": size,
+            "_source": _SOURCE_FILTER,
+        }
         res = self.client.search(index=self.index, body=body)
         return res["hits"]["hits"]
 
     def knn(self, q: str, size: int = 50) -> list[dict]:
         emb = embed_text(q)
-        body = {"query": {"knn": {"embedding": {"vector": emb, "k": size}}}, "size": size}
+        body = {
+            "query": {"knn": {"embedding": {"vector": emb, "k": size}}},
+            "size": size,
+            "_source": _SOURCE_FILTER,
+        }
         res = self.client.search(index=self.index, body=body)
         return res["hits"]["hits"]
 

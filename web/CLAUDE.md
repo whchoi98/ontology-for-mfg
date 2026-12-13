@@ -26,7 +26,7 @@ web/
 │   ├── rfm/                   I — supplier RFM table
 │   ├── eight-d/               J — 8D SSE generation + markdown + MD/PDF download
 │   ├── esg/                   K — ESG / CBAM
-│   ├── pdm/                   L — predictive maintenance alarms
+│   ├── pdm/                   L — sensor list + threshold alarms (readings simulated → "시뮬레이션 값")
 │   ├── objects/[type]/        22-class explorer with 1-hop subgraph
 │   ├── ops/[area]/            ops console (ingest / guardrail / memory / eval / trace)
 │   ├── codegraph/             graphify code knowledge graph (iframe + fullscreen)
@@ -54,7 +54,10 @@ web/
 │   ├── chat-history.ts        historyFrom() / isCompleteStop() — client-held chat context (ADR-012)
 │   ├── sse-events.ts          TS mirror of api/schemas/sse.py event union
 │   ├── manny-bridge.ts        /manny ↔ FloatingChat same-origin postMessage (ESC close)
-│   ├── persona-context.tsx    useActivePersona() — drives 12 scenarios
+│   ├── persona-context.tsx    useActivePersona() — drives 12 scenarios; follows `storage` events from other tabs / Manny
+│   ├── use-latest-request.ts  useLatestRequest() — "latest request wins" guard for the form pages
+│   ├── input-limits.ts        maxLength for free-text inputs — mirrors the API's Field(max_length) (contract-tested)
+│   ├── demo-plants.ts         Plant choices for K / L — real ids from data/synthetic/plants.py
 │   ├── pdf-export.ts          Reusable A4 export pipeline (jsPDF + html2canvas)
 │   └── types.ts               TradeLane, CytoscapeGraph, Persona, …
 ├── public/
@@ -71,10 +74,10 @@ web/
 ## Conventions
 
 - **Width tiers** — Two buckets used across all 12 scenarios:
-  - `flex-1 mx-auto w-full max-w-4xl px-6 py-6` (form-narrow): chat, eight-d,
+  - `flex-1 mx-auto w-full max-w-4xl px-6 py-6` (form-narrow): eight-d,
     insights, rfm, esg, pdm, compliance
-  - `flex-1 mx-auto w-full max-w-7xl px-6 py-6` (wide-grid): search, spec,
-    substitute, price
+  - `flex-1 mx-auto w-full max-w-7xl px-6 py-6` (wide-grid): chat (answer +
+    tool log), search, spec, substitute, price
   - Full-width by design: lane (map), objects/[type] (3-pane), codegraph
     (iframe), ops/[area]
   - Chrome-less by design: `/manny` (renders inside FloatingChat's popup/iframe)
@@ -82,20 +85,30 @@ web/
   for type, `text-accent-300/400` for emphasis. Avoid `bg-white` /
   `text-neutral-*` (legacy)
 - **Persona context** — single `useActivePersona()` provides `active` +
-  `setActive`. Per-persona route variants were removed in v0.5.2 — persona is
-  a runtime concern, not a routing one. `/manny` re-implements the persona
-  chip row inline because the popup has no global PersonaSwitch.
+  `setActive` + `ownSwitches`. Per-persona route variants were removed in
+  v0.5.2 — persona is a runtime concern, not a routing one. `/manny`
+  re-implements the persona chip row inline because the popup has no global
+  PersonaSwitch. `active` follows a switch made in another same-origin
+  document (`storage` event); `ownSwitches` counts only the switches made in
+  this document (incl. the stored value applied on mount).
 - **Chat context** — `/chat` and `/manny` pass `historyFrom(messages)` as
   `chatStream`'s 5th argument. Mark an answer `complete` only on
   `stop(end_turn)` (`isCompleteStop`) — blocked / failed / cancelled turns
-  must never be replayed. A persona switch or 「새 대화」/「새로」 starts a new
-  session with empty history.
+  must never be replayed. A persona switch made in that document or
+  「새 대화」/「새로」 starts a new session with empty history. The reset effect
+  is keyed on `ownSwitches`, never on `active`: a switch made elsewhere (the
+  page behind the Manny modal, Manny's chips, another tab) must keep the
+  conversation and an answer still streaming — the hidden Manny iframe stays
+  mounted, and an effect keyed on `active` would run its cleanup
+  (`abortStream`) on every remote switch.
 - **SSE consumption** — Use the helpers in `lib/api-client.ts`
   (`chatStream`, `eightDStream`, internal `sseStream`). Don't reimplement
   EventSource parsing. The chat stream now includes `suggested_followups`
   events; consumers should render them as clickable chips (see `chat/page.tsx`
-  and `manny/page.tsx` for the pattern). Every stream ends with a `stop`, also
-  on failure (`error:<status>`, `fetch_error:…`) and on cancel (`aborted`).
+  and `manny/page.tsx` for the pattern). Every stream ends with exactly one
+  `stop` (`sseStream` drops any later one), also on failure (`error:<status>`,
+  `fetch_error:…`), on cancel (`aborted`) and when the body closes early
+  (`stream_end` — `stopReasonNotice` has a message for it).
   Consumers guard callbacks with a stream token (drop late events after a
   cancel / persona switch), cancel on unmount, and render `error` events.
 - **Chat turns are steps** — `/chat` and Manny fold `delta` / `tool_call` /
@@ -103,6 +116,30 @@ web/
   render `<AgentSteps>`; text before a tool is a progress note, text after
   the last tool is the answer. The message `text` (history, MD/PDF export) is
   `answerText(steps)`. Don't reintroduce a bare "…" placeholder. ADR-013.
+- **Stop button** — `/chat`, Manny and `/eight-d` swap the submit button for
+  「중단」 while streaming. It cancels the stream, bumps the stream token (late
+  events are dropped), keeps what arrived and marks the turn `stopped` —
+  never `complete`, so it is not replayed as context. The two buttons carry
+  distinct `key`s on purpose: without them React reuses the one `<button>`,
+  its `type` becomes `submit` inside the click and the browser submits the
+  form (on `/eight-d` that restarted the run; jsdom does not reproduce it —
+  the tests pin `stopButton.isConnected === false`).
+- **Forms keep to the API's input bounds** — free-text inputs set
+  `maxLength` from `lib/input-limits.ts` (chat / Manny 4,000, search 500,
+  insights 1,000, spec 2,000) and `/spec` does not send an empty
+  requirement; otherwise the API's 422 shows up raw in the page.
+  `tests/integration/test_web_input_limits.py` ties the constants to the
+  request models.
+- **Form pages guard request order** — compliance, spec, rfm, esg and pdm
+  take a token from `useLatestRequest()` and check it before every state
+  update after an `await`; an older, slower response must not overwrite a
+  newer one.
+- **Sample ids must exist in the graph** — sample chips, placeholders and
+  `GuidedTour` use ids from `data/output/*.ndjson` (`AMZN-CMP-<TYPE>-<n>`,
+  `AMZN-PLANT-0NN`, `INC-2026-NNNN`) whose data matches the label. An id
+  that matches no node silently demos the synthetic fallback. Labels and
+  page copy name only what the API does (e.g. compliance evaluates
+  REACH-SVHC + RoHS; `/insights` has no LLM; PdM readings are simulated).
 - **API URLs** — build them with `apiUrl()` from `lib/api-base.ts`
   (`NEXT_PUBLIC_API_BASE` is the full prefix incl. `/api`); never hardcode
   `/api/...` in pages or components.
@@ -137,6 +174,9 @@ web/
 
 ## Gotchas
 
+- **Runtime image runs as `node` (uid 1000)** — the standalone tree is
+  copied `--chown=node:node` (Next writes `.next/cache`); keep new COPY lines
+  in the runtime stage owned the same way.
 - **Runtime image has no npm** — the Dockerfile's runtime stage deletes the
   base image's bundled npm/npx (`node server.js` is all it runs); they carried
   the image's fixable HIGH scan findings. Use the build stage for npm work.

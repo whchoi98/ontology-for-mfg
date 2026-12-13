@@ -79,15 +79,21 @@ def evaluate_component(
     component_id: str | None = None,
     component: Component | None = None,
     extra_substances: list[str] | None = None,
+    synthesize_missing: bool = True,
 ) -> dict:
     """Lookup (Neptune → synthetic fallback) + deterministic check.
 
     Shared by the /compliance router and the chat `compliance_check` tool so
     both see the same component data. `extra_substances` are CAS ids the
     caller wants checked in addition to the component's own declaration.
+
+    `synthesize_missing=False` (the chat tool) returns `status: not_found` /
+    `lookup_failed` with no verdict instead of the synthetic demo component: the
+    model would otherwise report an invented REACH / RoHS result for a mistyped id.
     """
     comp = component
     synthetic = False
+    lookup_failed = False
 
     if comp is None and component_id:
         try:
@@ -99,6 +105,7 @@ def evaluate_component(
         except Exception as e:
             log.warning("Neptune component lookup failed: %s", e)
             rows = []
+            lookup_failed = True
 
         if rows:
             r = rows[0]
@@ -113,6 +120,20 @@ def evaluate_component(
             except Exception as e:
                 log.warning("Component parse failed: %s", e)
                 comp = None
+
+    if comp is None and component_id and not synthesize_missing:
+        return {
+            "status": "lookup_failed" if lookup_failed else "not_found",
+            "compliant": None,
+            "violations": [],
+            "component_id": component_id,
+            "message": (
+                "지식 그래프를 조회하지 못해 규제 적합 여부를 판정하지 않았습니다."
+                if lookup_failed
+                else "지식 그래프에 이 부품 ID가 없어 규제 적합 여부를 판정하지 않았습니다. "
+                "ID를 확인해 주세요."
+            ),
+        }
 
     if comp is None and component_id:
         comp = _synthesize_component(component_id)

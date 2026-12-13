@@ -6,6 +6,7 @@ import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from api.config import settings
 from api.middleware_auth import CognitoBearerAuth
@@ -25,12 +26,22 @@ app.add_middleware(
 app.add_middleware(CognitoBearerAuth, exempt_paths=["/healthz", "/docs", "/openapi.json"])
 
 
+# Routers that failed to import at startup. Their scenarios answer 404, so the task is
+# not healthy: /healthz says so, the ALB health check fails and the ECS deployment
+# circuit breaker rolls the release back instead of serving a partial API.
+_failed_routers: list[str] = []
+
+
 @app.get("/healthz")
 def healthz():
+    if _failed_routers:
+        return JSONResponse(
+            {"status": "degraded", "version": app.version, "failed_routers": _failed_routers},
+            status_code=503,
+        )
     return {"status": "ok", "version": app.version}
 
 
-# Routers registered in Tasks 16-25 — placeholder import here, fail-soft if not yet present
 def _try_register():
     for module_name in [
         "auth",
@@ -52,8 +63,9 @@ def _try_register():
         try:
             mod = __import__(f"api.routers.{module_name}", fromlist=["router"])
             app.include_router(mod.router, prefix="/api")
-        except Exception as e:
-            log.warning("router %s not yet registered: %s", module_name, e)
+        except Exception:
+            log.exception("router %s failed to import — its routes are missing", module_name)
+            _failed_routers.append(module_name)
 
 
 _try_register()

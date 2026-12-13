@@ -40,7 +40,7 @@ const data = new DataStack(app, `${prefix}-data`, {
   neptuneSg: network.neptuneSg,
   auroraSg: network.auroraSg,
 });
-data.addDependency(network);
+data.addStackDependency(network);
 
 const ai = new AIStack(app, `${prefix}-ai`, {
   env, crossRegionReferences: true,
@@ -48,7 +48,7 @@ const ai = new AIStack(app, `${prefix}-ai`, {
   rawDocsBucketArn: data.buckets.rawDocs.bucketArn,
   osCollectionArn: cdk.Fn.importValue(`${prefix}-os-collection-arn`),
 });
-ai.addDependency(data);
+ai.addStackDependency(data);
 
 const compute = new ComputeStack(app, `${prefix}-compute`, {
   env, crossRegionReferences: true,
@@ -56,8 +56,8 @@ const compute = new ComputeStack(app, `${prefix}-compute`, {
   vpc: network.vpc,
   albSg: network.albSg, webSg: network.webSg, apiSg: network.apiSg,
 });
-compute.addDependency(network);
-compute.addDependency(data);
+compute.addStackDependency(network);
+compute.addStackDependency(data);
 
 // albDnsName: use context override if provided (e.g. when deploying edge independently
 // after compute is already deployed), otherwise read from compute stack directly so
@@ -70,7 +70,7 @@ const edge = new EdgeStack(app, `${prefix}-edge`, {
   domainName: 'mfg-ontology.whchoi.net',
   hostedZoneName: 'whchoi.net',
 });
-edge.addDependency(compute);
+edge.addStackDependency(compute);
 
 const obs = new ObservabilityStack(app, `${prefix}-observability`, {
   env, crossRegionReferences: true,
@@ -79,7 +79,7 @@ const obs = new ObservabilityStack(app, `${prefix}-observability`, {
   apiServiceName: `${prefix}-api`,
   webServiceName: `${prefix}-web`,
 });
-obs.addDependency(compute);
+obs.addStackDependency(compute);
 
 cdk.Tags.of(app).add('Project', projectName);
 cdk.Tags.of(app).add('Env', envName);

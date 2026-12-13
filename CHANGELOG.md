@@ -1,5 +1,83 @@
 # CHANGELOG.md
 
+## Unreleased — 2026-12-13 (maintenance review)
+
+A review pass over the API, the web app, the CDK stacks and CI. No version
+bump; nothing here is deployed yet.
+
+### CI was failing on two jobs
+- web `npm audit --omit=dev --audit-level=high` (dompurify high, next
+  moderate) → Next 16.5.1, Tailwind 4.3.5 and patch bumps; audit now 0.
+- cdk `npm audit --audit-level=high` (cross-spawn critical) → aws-cdk-lib
+  2.279, aws-cdk 2.1150, ts-jest 29.4.15; no high / critical left.
+- Workflow: `permissions: contents: read`, checkout / setup-python /
+  setup-node v7, `npm run lint` added to the web job.
+
+### API
+- `/api/chat`: `persona` is validated (it is formatted into the system
+  prompt), `msg` ≤ 4,000 chars; follow-up questions only after `end_turn`;
+  the stream generator closes cleanly when the client disconnects.
+- Guardrail check covers the whole text in 20K-char chunks — long input was
+  truncated before, so its tail was never screened.
+- Chat `compliance_check` tool answers `not_found` / `lookup_failed` for a
+  component it cannot read, instead of a verdict on a synthesized part.
+- Auth: a failed JWKS refresh keeps the cached keys, a rotated `kid` is
+  picked up (refetch at most once per 60 s), no keys at all is `503` +
+  `Retry-After`, and verification no longer runs on the event loop.
+  The JWKS download no longer runs under a lock every request takes: a
+  request whose key is cached is verified while another thread refreshes;
+  one whose key is not cached waits for that download.
+- `/healthz` answers 503 with the list when a router failed to import.
+- Input bounds (→ 422) on search, spec match, substitute, insights and RFM.
+- PdM alarms use per-metric thresholds and are marked as simulated
+  (`alerts_simulated`, `simulated`); `/api/ops/ingest` reports `synthetic`.
+- Search: `_source` excludes the embedding; the reranker is skipped without
+  a Bedrock call when no model is configured. Swallowed Neptune failures in
+  RFM / ESG / PdM are logged.
+- Pins: FastAPI 0.168, Starlette 1.10, uvicorn 0.56, sse-starlette 3.7.2,
+  pydantic 2.14.4, boto3 1.44.23 (verified with a local uvicorn run of
+  `/api/chat` and `/api/eight-d`). Held: rdflib 7.6.0 (breaks
+  `Dataset.update` in `tests/ontology/test_upload.py`), httpx 0.29,
+  opensearch-py 3.
+
+### Web
+- 「중단」 on `/chat`, Manny and `/eight-d`: cancels the stream, keeps what
+  arrived, marks the turn as stopped (never replayed as context).
+- `/pdm` and `/esg` read the fields the API returns — they rendered "-" for
+  every sensor and KPI before. Plant selectors use real plant ids.
+- `KpiStrip` uses the dark theme tokens (values were near-invisible on
+  `/insights`, `/rfm`, `/esg`).
+- Eight sample ids that match no node in the graph (price, substitute,
+  compliance, guided tour) replaced with real ones whose data fits the label.
+- Page copy matches the implementation: Sonnet 5.5 / Haiku 4.5, Titan v2
+  KNN + RRF (no reranker), template summary on `/insights`, REACH-SVHC +
+  RoHS on `/compliance`, no AgentCore.
+- `sseStream` delivers exactly one `stop`; a body that closes early shows a
+  notice. Form pages keep only the latest response. Markdown links open in a
+  new tab. The persona follows changes made in another tab. `/ops` views can
+  retry after an error. Dead code removed; ESLint warnings 32 → 20.
+- A persona switch made in another document (the page behind the Manny
+  modal, Manny's chips, another tab) no longer clears a `/chat` or Manny
+  conversation or cancels an answer still streaming; only a switch made in
+  that document starts a new conversation (`ownSwitches`).
+- Free-text inputs carry the API's `max_length` (`lib/input-limits.ts`,
+  contract-tested) and `/spec` does not submit an empty requirement, so the
+  new input bounds no longer surface as a raw 422.
+
+### Infra and scripts
+- Observability: task-count alarms read `ECS/ContainerInsights` (the web
+  alarm had no data in `AWS/ECS`), new API task-count alarm, guardrail-block
+  metric from a log metric filter.
+- Edge: Cognito logout URLs match the live client (root + `/api/auth/logout`).
+- `infra-cdk/test/app.test.ts` synthesizes the real `bin/app.ts`; deprecated
+  `addDependency` calls replaced.
+- `scripts/deploy.sh` restores the SSM tags when a tag write fails half-way.
+- API and web images run as an unprivileged user; `.git`, `infra-cdk/`,
+  `docs/`, `tests/` are out of the Docker build context.
+- `docs/runbooks/deploy-production.md`: origin-verify prerequisites.
+
+Tests: pytest 411 (+31), vitest 117 (+39), cdk Jest 53 (+5).
+
 ## 0.7.1 — 2026-10-26 (chat progress streaming)
 
 The chatbot no longer looks frozen while it works: it says what it is about

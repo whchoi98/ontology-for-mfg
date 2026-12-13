@@ -44,6 +44,9 @@ class IngestStatus(BaseModel):
     neptune: dict[str, int]
     opensearch_docs: int
     opensearch_index: str
+    # True when Neptune could not be read and `neptune` holds the fallback sample counts
+    # below — the panel must not present those as the live graph.
+    synthetic: bool = False
 
 
 # Synthetic fallback for when Neptune is unreachable — keeps the ops panel
@@ -136,6 +139,7 @@ def ingest_status() -> IngestStatus:
         neptune=counts,
         opensearch_docs=os_count,
         opensearch_index=settings.opensearch_index,
+        synthetic=used_fallback,
     )
 
 

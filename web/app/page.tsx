@@ -17,18 +17,18 @@ type Scenario = {
 };
 
 const SCENARIOS: Scenario[] = [
-  { href: '/search',     tag: 'A', title: '의미 검색',       desc: '자연어 → BM25 + Cohere KNN 하이브리드 + Reranker → 1-hop 그래프 시각화.',                    color: 'blue',    icon: Search },
-  { href: '/chat',       tag: 'B', title: '대화형 에이전트',  desc: 'Bedrock Converse + AgentCore Memory + Guardrails 4-topic + 4개 도구 호출 SSE 스트리밍.',  color: 'emerald', icon: MessageSquare },
-  { href: '/insights',   tag: 'C', title: '인사이트',         desc: 'Neptune 집계 + Sonnet 4.6 스트리밍 + AgentCore Code Interpreter 차트.',                     color: 'amber',   icon: BarChart3 },
+  { href: '/search',     tag: 'A', title: '의미 검색',       desc: '자연어 → BM25 + Titan v2 KNN 하이브리드 (RRF) → 1-hop 그래프 시각화.',                   color: 'blue',    icon: Search },
+  { href: '/chat',       tag: 'B', title: '대화형 에이전트',  desc: 'Bedrock Converse (Sonnet 5.5) 멀티턴 + Guardrails 4-topic + 5개 도구 호출 SSE 스트리밍.', color: 'emerald', icon: MessageSquare },
+  { href: '/insights',   tag: 'C', title: '인사이트',         desc: 'Neptune 집계 + 질문 유형별 템플릿 요약 + KPI · 차트.',                                      color: 'amber',   icon: BarChart3 },
   { href: '/spec',       tag: 'D', title: '스펙 매치',        desc: '자연어 요구사항 → 후보 부품 + AEC-Q/IPC/JEDEC 표준 커버리지 그래프.',                        color: 'violet',  icon: FileSearch },
-  { href: '/compliance', tag: 'E', title: '규제 검증',        desc: 'REACH SVHC / RoHS / PFAS / AEC-Q 준수 여부 즉시 확인 — 위반 경로 추적.',                    color: 'rose',    icon: ShieldCheck },
+  { href: '/compliance', tag: 'E', title: '규제 검증',        desc: '부품 물질 선언을 REACH SVHC / RoHS 목록과 대조 — 선언이 없으면 판정 불가.',                    color: 'rose',    icon: ShieldCheck },
   { href: '/substitute', tag: 'F', title: '대체 부품',        desc: '공급 중단 시 동일 기능 + 공유 표준 기반 대안 산출.',                                          color: 'cyan',    icon: ArrowLeftRight },
   { href: '/price',      tag: 'G', title: '단가/재고 비교',   desc: '복수 공급사별 단가·납기·OTD 매트릭스 비교.',                                                  color: 'sky',     icon: Wallet },
   { href: '/lane',       tag: 'H', title: '글로벌 SCM lane', desc: '7개국 trade lane + IRA/USMCA 이벤트 reroute 시뮬레이션.',                                    color: 'teal',    icon: Truck },
   { href: '/rfm',        tag: 'I', title: '협력사 RFM',      desc: 'Recency·Frequency·Monetary 협력사 등급 + Tier별 납기 신뢰도.',                               color: 'orange',  icon: TrendingUp },
-  { href: '/eight-d',    tag: 'J', title: '8D / RCA',        desc: '품질 인시던트 ID → D1-D8 전체 보고서 자동 생성 + 근본 원인 그래프.',                           color: 'fuchsia', icon: ClipboardList },
-  { href: '/esg',        tag: 'K', title: 'ESG / CBAM',      desc: 'Scope 1/2/3 탄소 배출량 + EU CBAM 2026 부담금 + IRA 적격 여부.',                            color: 'lime',    icon: Leaf },
-  { href: '/pdm',        tag: 'L', title: 'PdM / IoT',       desc: '공장 IoT 텔레메트리 + 예지 보전 알람 + 정비 이벤트 추천.',                                    color: 'pink',    icon: Activity },
+  { href: '/eight-d',    tag: 'J', title: '8D / RCA',        desc: '품질 인시던트 ID → D1-D8 전체 보고서 자동 생성 + MD / PDF 내보내기.',                           color: 'fuchsia', icon: ClipboardList },
+  { href: '/esg',        tag: 'K', title: 'ESG / CBAM',      desc: '공장별 Scope 1/2/3 탄소 배출량 + EU CBAM 2026 환산 예시.',                                 color: 'lime',    icon: Leaf },
+  { href: '/pdm',        tag: 'L', title: 'PdM / IoT',       desc: '공장 IoT 센서 목록 + 지표별 임계값 알람 (시뮬레이션 값).',                                color: 'pink',    icon: Activity },
 ];
 
 const CARD_COLOR: Record<Scenario['color'], string> = {

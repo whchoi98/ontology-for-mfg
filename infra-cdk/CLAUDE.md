@@ -1,6 +1,6 @@
 # infra-cdk/CLAUDE.md
 
-AWS CDK v2 (TypeScript; aws-cdk-lib 2.274 · aws-cdk CLI 2.1146 · constructs
+AWS CDK v2 (TypeScript; aws-cdk-lib 2.279 · aws-cdk CLI 2.1150 · constructs
 10.8) — six stacks composing the entire ontology-mfg deployment in account
 `061525506239` / region `ap-northeast-2` (EdgeStack in `us-east-1`).
 
@@ -10,7 +10,7 @@ AWS CDK v2 (TypeScript; aws-cdk-lib 2.274 · aws-cdk CLI 2.1146 · constructs
 infra-cdk/
 ├── bin/
 │   └── app.ts                 Entrypoint — wires all 6 stacks with cross-stack deps
-├── test/                      Jest invariants (36 tests) — run `npm test`
+├── test/                      Jest invariants (53 tests, incl. `app.test.ts` — the real `bin/app.ts` wiring) — run `npm test`
 └── lib/
     ├── network-stack.ts       VPC reuse from ontology-retail-dev (cross-import via SSM)
     ├── data-stack.ts          Neptune 1.4.8.1 (serverless, DeletionPolicy Snapshot) ·
@@ -26,7 +26,7 @@ infra-cdk/
     ├── edge-stack.ts          Cognito User Pool + app client + Hosted UI domain ·
     │                           CloudFront distribution · ACM cert (us-east-1) ·
     │                           Lambda@Edge · custom domain
-    ├── observability-stack.ts CloudWatch alarms · log groups · dashboards
+    ├── observability-stack.ts CloudWatch alarms (6) · guardrail-block metric filter · dashboard
     └── lambda-edge/           index.js.tmpl — viewer-request auth redirect (no config)
 ```
 
@@ -102,7 +102,16 @@ See `docs/runbooks/deploy-production.md`.
   forbids it)
 - **Cognito LogoutURL** — `https://mfg-ontology.whchoi.net/` (with trailing
   slash). The API auth router normalizes; keep both consistent. ADR
-  rationale: commit `eff662d`
+  rationale: commit `eff662d`. `edge-stack.ts` registers the root URL **and**
+  `/api/auth/logout` — the live client had the root URL added by hand, and
+  a deploy with only the second one would have removed it (Jest locks both)
+- **Alarms read `ECS/ContainerInsights`** — `RunningTaskCount` exists only
+  in that namespace (`AWS/ECS` has no such metric, so the old web alarm sat
+  in `INSUFFICIENT_DATA`). Both task-count alarms (`…-web-unhealthy`,
+  `…-api-task-count-low`) use `treatMissingData: BREACHING`: no data means
+  no running task. `MfgDemo/mfg.guardrails.blocks.count` is fed by a log
+  metric filter on the API log group (`"guardrail intervened"`); the other
+  custom metrics on the dashboard have no emitter yet
 
 ## Gotchas
 

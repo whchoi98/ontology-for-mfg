@@ -48,11 +48,37 @@ describe("chatStream", () => {
     chatStream("hi", "s1", "buyer", onEvent);
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe("stop"));
     expect(events.filter((e) => e.type === "delta").map((e) => e.text).join("")).toBe("안녕하세요");
+    // The server's stop is the only one — no synthetic stop(stream_end) after it.
+    await flush();
+    expect(events.filter((e) => e.type === "stop")).toEqual([{ type: "stop", reason: "end_turn" }]);
+  });
+
+  it("ends a body that closes without a stop with exactly one stop(stream_end)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse([
+      'data: {"type":"delta","text":"잘린 답"}\n\n',
+    ])));
+    const { events, onEvent } = collect();
+    chatStream("hi", "s1", "buyer", onEvent);
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe("stop"));
+    await flush();
+    expect(events.filter((e) => e.type === "stop")).toEqual([{ type: "stop", reason: "stream_end" }]);
+    expect(events[0]).toEqual({ type: "delta", text: "잘린 답" });
+  });
+
+  it("drops a cancel that arrives after the server's stop", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      sseResponse(['data: {"type":"stop","reason":"end_turn"}\n\n'])));
+    const { events, onEvent } = collect();
+    const cancel = chatStream("hi", "s1", "buyer", onEvent);
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe("stop"));
+    cancel();
+    await flush();
+    expect(events.filter((e) => e.type === "stop")).toEqual([{ type: "stop", reason: "end_turn" }]);
   });
 
   it("sends the earlier turns as `history` (empty for a first question)", async () => {
-    const fetchMock = vi.fn(async (_u: string, _init?: RequestInit) =>
-      sseResponse(['data: {"type":"stop","reason":"end_turn"}\n\n']));
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+      async () => sseResponse(['data: {"type":"stop","reason":"end_turn"}\n\n']));
     vi.stubGlobal("fetch", fetchMock);
     const history = [
       { role: "user" as const, content: "Q1" },

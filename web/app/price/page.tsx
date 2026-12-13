@@ -45,10 +45,10 @@ interface PriceResponse {
 
 type Sample = { label: string; persona: Persona; cid: string };
 const SAMPLES: Sample[] = [
-  { label: "AMZN-CMP-IC-00001 4 협력사 단가/재고",         persona: "buyer", cid: "AMZN-CMP-IC-00001" },
-  { label: "AMZN-CMP-PCB-00002 MX vs CN 비교",            persona: "buyer", cid: "AMZN-CMP-PCB-00002" },
-  { label: "AMZN-CMP-DIS-00003 OTD 95% 이상 추천",         persona: "scm",   cid: "AMZN-CMP-DIS-00003" },
-  { label: "AMZN-CMP-MOT-00004 긴급 조달 (lead time ≤7d)", persona: "buyer", cid: "AMZN-CMP-MOT-00004" },
+  { label: "AMZN-CMP-IC-00001 3개 협력사 단가 비교",        persona: "buyer", cid: "AMZN-CMP-IC-00001" },
+  { label: "AMZN-CMP-PCB-00180 KR vs CN 비교",              persona: "buyer", cid: "AMZN-CMP-PCB-00180" },
+  { label: "AMZN-CMP-DIS-00098 OTD 95% 이상 추천",          persona: "scm",   cid: "AMZN-CMP-DIS-00098" },
+  { label: "AMZN-CMP-MOT-00686 긴급 조달 (lead time ≤7d)",  persona: "buyer", cid: "AMZN-CMP-MOT-00686" },
 ];
 const PERSONA_TONE: Record<Persona, string> = {
   buyer:    "border-blue-500/40    bg-blue-500/10    text-blue-200",

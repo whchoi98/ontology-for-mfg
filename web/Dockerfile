@@ -17,11 +17,13 @@ ENV NODE_ENV=production
 # The runtime only runs `node server.js`. The npm CLI bundled in the base image
 # carried the image's fixable HIGH findings (brace-expansion, undici).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
-COPY --from=build /app/.next/standalone ./
-COPY --from=build /app/.next/static ./.next/static
+# Owned by the unprivileged `node` user of the base image (Next writes .next/cache at runtime).
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
 # Next.js standalone output does NOT auto-copy public/ — must be copied
 # explicitly or every static asset (favicon, codegraph snapshots, etc.)
 # returns 404 at the origin.
-COPY --from=build /app/public ./public
+COPY --from=build --chown=node:node /app/public ./public
+USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

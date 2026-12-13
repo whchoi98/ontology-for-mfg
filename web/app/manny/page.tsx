@@ -14,10 +14,11 @@
  *  (since there's no global PersonaSwitch in the popup shell).
  */
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Bot, Send, RotateCcw, Sparkles } from 'lucide-react';
+import { AlertTriangle, Bot, Send, RotateCcw, Sparkles, Square } from 'lucide-react';
 import { chatStream } from '@/lib/api-client';
 import { type AgentStep, answerText, applyStepEvent } from '@/lib/agent-steps';
 import { historyFrom, isCompleteStop } from '@/lib/chat-history';
+import { CHAT_MSG_MAX } from '@/lib/input-limits';
 import { AgentSteps } from '@/components/AgentSteps';
 import { useActivePersona } from '@/lib/persona-context';
 import { MANNY_CLOSE_MESSAGE } from '@/lib/manny-bridge';
@@ -86,6 +87,8 @@ type ChatMessage = {
   error?: string;
   /** Stopped with end_turn — only such answers are replayed as context (lib/chat-history). */
   complete?: boolean;
+  /** The user pressed 「중단」: the partial answer stays on screen but is never `complete`. */
+  stopped?: boolean;
 };
 
 function newSessionId(persona: Persona): string {
@@ -100,7 +103,7 @@ function patchLastAssistant(m: ChatMessage[], patch: (last: ChatMessage) => Chat
 }
 
 export default function MannyPopupPage() {
-  const { active, setActive } = useActivePersona();
+  const { active, setActive, ownSwitches } = useActivePersona();
   const [sessionId, setSessionId] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -111,6 +114,9 @@ export default function MannyPopupPage() {
   // compare against it and become no-ops (no late deltas or followups).
   const streamIdRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  // Set by 「중단」: once the input is enabled again, focus moves back to it.
+  const refocusRef = useRef(false);
 
   function abortStream() {
     streamIdRef.current += 1;
@@ -118,15 +124,20 @@ export default function MannyPopupPage() {
     cancelRef.current = null;
   }
 
-  // Persona change → fresh session. Cleanup cancels the in-flight stream on
-  // persona change and on unmount.
+  // A persona switch made here → fresh session. Cleanup cancels the in-flight
+  // stream on that switch and on unmount. A switch followed from another
+  // document (the page behind this modal, another tab) moves `active` but not
+  // `ownSwitches`: the conversation and an answer still streaming stay, and the
+  // next question goes out under the new persona.
   useEffect(() => {
     setSessionId(newSessionId(active));
     setMessages([]);
     setFollowups([]);
     setStreaming(false);
     return abortStream;
-  }, [active]);
+    // `active` is read, not watched — watching it would reset on remote switches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownSwitches]);
 
   // Inside FloatingChat's iframe modal focus stays in this document, so the
   // parent never sees ESC — forward it (same-origin only, ADR-010).
@@ -144,6 +155,12 @@ export default function MannyPopupPage() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, streaming]);
+
+  useEffect(() => {
+    if (streaming || !refocusRef.current) return;
+    refocusRef.current = false;
+    inputRef.current?.focus();
+  }, [streaming]);
 
   function send(text: string) {
     const t = text.trim();
@@ -185,6 +202,21 @@ export default function MannyPopupPage() {
         setStreaming(false);
       }
     }, history);
+  }
+
+  /** 「중단」 — cancel the in-flight answer and keep what already arrived.
+   *  abortStream() bumps the stream token, so the cancelled stream's own
+   *  `stop(aborted)` and any late delta are dropped; the turn is closed here.
+   *  It never becomes `complete`, so later questions don't replay it. */
+  function stopStream() {
+    if (!cancelRef.current) return;
+    abortStream();
+    refocusRef.current = true;
+    setStreaming(false);
+    setMessages((m) => patchLastAssistant(m, (last) => {
+      const steps = applyStepEvent(last.steps ?? [], { type: 'stop', reason: 'aborted' });
+      return { ...last, steps, text: answerText(steps), stopped: true };
+    }));
   }
 
   function reset() {
@@ -245,7 +277,14 @@ export default function MannyPopupPage() {
       </div>
 
       {/* Message scroll */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
+      <div
+        ref={scrollRef}
+        role="log"
+        aria-live="polite"
+        aria-busy={streaming}
+        aria-label="Manny 대화 내용"
+        className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0"
+      >
         {messages.length === 0 && (
           <>
             <div className="p-4 rounded-lg bg-linear-to-r/srgb from-accent-700/20 to-accent-500/10 border border-accent-500/30 mb-3">
@@ -301,6 +340,12 @@ export default function MannyPopupPage() {
                 <span>{m.error}</span>
               </div>
             )}
+            {m.stopped && (
+              <div data-testid="chat-stopped" className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-400">
+                <Square className="w-3 h-3 shrink-0" aria-hidden />
+                <span>중단됨 (이후 질문의 맥락에서 제외)</span>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -332,21 +377,40 @@ export default function MannyPopupPage() {
         className="flex gap-2 px-4 py-3 border-t border-accent-500/20 bg-ink-950 shrink-0"
       >
         <input
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={streaming}
+          maxLength={CHAT_MSG_MAX}
+          aria-label="Manny에게 보낼 질문"
           placeholder="Manny에게 자연어로 질문하세요"
           className="flex-1 bg-ink-800 border border-ink-700 rounded-md px-3 py-2 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500 disabled:opacity-50"
           autoFocus
         />
-        <button
-          type="submit"
-          disabled={!input.trim() || streaming}
-          className={`px-4 py-2 rounded-md ${MFG_BRAND_GRADIENT} hover:opacity-90 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-1.5 shadow-md`}
-        >
-          <Send className="w-3.5 h-3.5" />
-          {streaming ? '…' : '전송'}
-        </button>
+        {/* Distinct keys: without them React reuses the one <button> and flips its type to
+            "submit" inside the click, so the browser would submit the form on 「중단」. */}
+        {streaming ? (
+          <button
+            key="stop"
+            type="button"
+            onClick={stopStream}
+            title="응답 생성을 중단합니다. 지금까지 받은 내용은 남습니다."
+            className="px-4 py-2 rounded-md border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-200 text-sm font-semibold inline-flex items-center gap-1.5 transition"
+          >
+            <Square className="w-3.5 h-3.5" aria-hidden />
+            중단
+          </button>
+        ) : (
+          <button
+            key="send"
+            type="submit"
+            disabled={!input.trim()}
+            className={`px-4 py-2 rounded-md ${MFG_BRAND_GRADIENT} hover:opacity-90 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-1.5 shadow-md`}
+          >
+            <Send className="w-3.5 h-3.5" />
+            전송
+          </button>
+        )}
       </form>
     </div>
   );

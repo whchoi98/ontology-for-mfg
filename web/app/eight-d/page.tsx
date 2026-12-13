@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Square } from "lucide-react";
 import { eightDStream } from "@/lib/api-client";
 import { sseErrorText, stopReasonNotice } from "@/lib/sse-events";
 import { exportToPdf, type PdfSection } from "@/lib/pdf-export";
@@ -49,6 +50,13 @@ const PHASE_META: Record<string, { label: string; tone: string }> = {
   bedrock: { label: "Bedrock 8D 작성",   tone: "border-orange-500/40 bg-orange-500/10 text-orange-200" },
 };
 
+const RUN_STATUS_DOT: Record<"running" | "stopped" | "failed" | "done", string> = {
+  running: "bg-orange-500 animate-pulse-soft",
+  stopped: "bg-ink-500",
+  failed: "bg-rose-500",
+  done: "bg-emerald-500",
+};
+
 interface Phase {
   name: string;
   label: string;
@@ -58,7 +66,7 @@ interface Phase {
 }
 
 export default function EightDPage() {
-  const { active, setActive } = useActivePersona();
+  const { setActive } = useActivePersona();
   const [incidentId, setIncidentId] = useState("INC-2026-0412");
   const [phases, setPhases] = useState<Phase[]>([]);
   const [markdown, setMarkdown] = useState<string>("");
@@ -70,15 +78,33 @@ export default function EightDPage() {
   const [synthetic, setSynthetic] = useState(false);
   const [totalS, setTotalS] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
+  /** The user pressed 「중단」 on the last run (cleared when the next one starts). */
+  const [stopped, setStopped] = useState(false);
   const cancelRef = useRef<(() => void) | null>(null);
+  // Monotonic run token: events of a stopped / superseded / unmounted run are dropped.
+  const runIdRef = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Set by 「중단」: once the input is enabled again, focus moves back to it.
+  const refocusRef = useRef(false);
 
   // Navigating away must not leave the 8D generation stream running.
-  useEffect(() => () => { cancelRef.current?.(); }, []);
+  useEffect(() => () => {
+    runIdRef.current += 1;
+    cancelRef.current?.();
+  }, []);
+
+  useEffect(() => {
+    if (streaming || !refocusRef.current) return;
+    refocusRef.current = false;
+    inputRef.current?.focus();
+  }, [streaming]);
 
   function runEightD(id?: string) {
     const target = (id ?? incidentId).trim();
     if (!target || streaming) return;
+    const runId = ++runIdRef.current;
     setStreaming(true);
+    setStopped(false);
     setError(null);
     setFallback(false);
     setSynthetic(false);
@@ -89,6 +115,7 @@ export default function EightDPage() {
     setTotalS(null);
 
     cancelRef.current = eightDStream(target, (event) => {
+      if (runIdRef.current !== runId) return; // stopped / superseded
       const ev = event as { type: string; [k: string]: unknown };
 
       if (ev.type === "phase") {
@@ -122,10 +149,29 @@ export default function EightDPage() {
       } else if (ev.type === "stop") {
         const notice = stopReasonNotice(ev.reason);
         if (notice) setError((prev) => prev ?? notice);
+        cancelRef.current = null;
         setStreaming(false);
       }
     });
   }
+
+  /** 「중단」 — cancel the generation. The phases reached so far stay on screen,
+   *  marked 중단됨; bumping the run token drops the cancelled stream's own
+   *  `stop(aborted)` and anything else it still delivers. */
+  function stopEightD() {
+    if (!cancelRef.current) return;
+    runIdRef.current += 1;
+    cancelRef.current();
+    cancelRef.current = null;
+    refocusRef.current = true;
+    setStreaming(false);
+    setStopped(true);
+  }
+
+  // How the last run ended — drives the phase strip header. A stream that ended
+  // without a report is a failure, not "완료".
+  const runStatus: "running" | "stopped" | "failed" | "done" =
+    streaming ? "running" : stopped ? "stopped" : error && !markdown ? "failed" : "done";
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -206,7 +252,7 @@ export default function EightDPage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <ScenarioHeader scenario="J" title="8D / RCA" tech="Cypher 인시던트 + KB 유사 사례 → Sonnet 4.6 tool-use 8단계 강제 → SSE 진행 스트림" />
+      <ScenarioHeader scenario="J" title="8D / RCA" tech="Cypher 인시던트 + KB 유사 사례 → Haiku 4.5 tool-use 8단계 강제 → SSE 진행 스트림" />
       <div className="flex-1 mx-auto max-w-4xl w-full px-6 py-6">
         <div className="flex items-start justify-between gap-4 mb-1">
           <h1 className="text-2xl font-bold text-ink-50">8D 보고서 자동 생성</h1>
@@ -272,27 +318,52 @@ export default function EightDPage() {
 
         <form onSubmit={handleSubmit} className="flex gap-2 mb-4">
           <input
-            className="flex-1 bg-ink-800 border border-ink-700 rounded-md px-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500"
+            ref={inputRef}
+            className="flex-1 bg-ink-800 border border-ink-700 rounded-md px-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500 disabled:opacity-50"
             placeholder="인시던트 ID (예: INC-2026-0412)"
+            aria-label="인시던트 ID"
             value={incidentId}
             onChange={(e) => setIncidentId(e.target.value)}
             disabled={streaming}
           />
-          <button
-            type="submit"
-            disabled={streaming}
-            className="bg-accent-500 hover:bg-accent-400 text-ink-950 font-semibold px-4 py-2 rounded-md text-sm transition disabled:opacity-50"
-          >
-            {streaming ? "생성 중…" : "생성"}
-          </button>
+          {/* Distinct keys: without them React reuses the one <button> and flips its type to
+              "submit" inside the click — the browser then submits the form and 「중단」
+              restarts the generation (the incident id is still in the input). */}
+          {streaming ? (
+            <button
+              key="stop"
+              type="button"
+              onClick={stopEightD}
+              title="8D 보고서 생성을 중단합니다."
+              className="inline-flex items-center gap-1.5 border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-200 font-semibold px-4 py-2 rounded-md text-sm transition"
+            >
+              <Square className="w-3.5 h-3.5" aria-hidden /> 중단
+            </button>
+          ) : (
+            <button
+              key="run"
+              type="submit"
+              className="bg-accent-500 hover:bg-accent-400 text-ink-950 font-semibold px-4 py-2 rounded-md text-sm transition"
+            >
+              생성
+            </button>
+          )}
         </form>
 
         {/* Phase strip — chat-style live progress */}
-        {(streaming || phases.length > 0) && (
-          <div className="mb-4 rounded-lg border border-ink-700 bg-ink-900 p-3">
-            <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-2">
-              <span className={`inline-block w-1.5 h-1.5 rounded-full ${streaming ? "bg-orange-500 animate-pulse-soft" : "bg-emerald-500"}`} />
-              {streaming ? `에이전트 진행 중 — ${phases.length}단계` : `완료 — ${totalS != null ? `${totalS.toFixed(1)}s` : ""}`}
+        {(streaming || stopped || phases.length > 0) && (
+          <div
+            role="log"
+            aria-live="polite"
+            aria-label="8D 생성 진행 단계"
+            className="mb-4 rounded-lg border border-ink-700 bg-ink-900 p-3"
+          >
+            <div data-testid="eight-d-run-status" className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold mb-2 flex items-center gap-2">
+              <span className={`inline-block w-1.5 h-1.5 rounded-full ${RUN_STATUS_DOT[runStatus]}`} />
+              {runStatus === "running" && `에이전트 진행 중 — ${phases.length}단계`}
+              {runStatus === "stopped" && "중단됨 — 보고서가 생성되지 않았습니다"}
+              {runStatus === "failed" && "실패"}
+              {runStatus === "done" && (totalS != null ? `완료 — ${totalS.toFixed(1)}s` : "완료")}
             </div>
             <ol className="flex flex-wrap items-center gap-2">
               {phases.map((p, i) => {
@@ -307,7 +378,8 @@ export default function EightDPage() {
                     className={[
                       "flex items-center gap-1.5 text-[11px] font-mono px-2 py-1 rounded-sm border",
                       meta.tone,
-                      p.done ? "" : "animate-pulse-soft",
+                      // Only a phase that is still running pulses — not one cut off by a stop / failure.
+                      p.done || !streaming ? "" : "animate-pulse-soft",
                     ].join(" ")}
                   >
                     <span className="text-[9px] opacity-60">{i + 1}.</span>
@@ -329,7 +401,7 @@ export default function EightDPage() {
         )}
 
         {error && (
-          <div className="mb-4 px-3 py-2 rounded-md border border-rose-500/40 bg-rose-500/10 text-rose-200 text-xs flex items-start gap-2">
+          <div role="alert" className="mb-4 px-3 py-2 rounded-md border border-rose-500/40 bg-rose-500/10 text-rose-200 text-xs flex items-start gap-2">
             <span className="font-bold">⚠️ 오류</span>
             <span className="flex-1">{error}</span>
           </div>

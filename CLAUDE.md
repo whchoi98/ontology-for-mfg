@@ -26,7 +26,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 
 | Layer | Tech |
 |-------|------|
-| API | FastAPI 0.162 (Python 3.12) · sse-starlette 3.5 · boto3 1.43 · opensearch-py 2.7 · PyJWT |
+| API | FastAPI 0.168 (Python 3.12) · sse-starlette 3.7 · boto3 1.44 · opensearch-py 2.7 · PyJWT |
 | Web | Next.js 16 (App Router, standalone, Turbopack) · React 19 · Tailwind CSS 4 (CSS-first `@theme`) · Cytoscape.js · jsPDF + html2canvas |
 | Knowledge graph | Amazon Neptune 1.4.8.1 (openCypher) — VPC-internal, accessed via API only; API role is read-only |
 | Search | Amazon OpenSearch Serverless (VECTORSEARCH collection, k-NN HNSW, Titan v2 1024-d) |
@@ -35,7 +35,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 | Auth | Amazon Cognito User Pool (us-east-1, created by EdgeStack) |
 | Compute | ECS Fargate (ARM64) · 2 services (api, web) + one-shot loader task |
 | Edge | CloudFront with custom domain + ACM cert + Lambda@Edge (nodejs22.x) |
-| Infra | AWS CDK v2 (aws-cdk-lib 2.274, TypeScript, 6 stacks) |
+| Infra | AWS CDK v2 (aws-cdk-lib 2.279, TypeScript, 6 stacks) |
 
 ## Project Structure
 
@@ -74,7 +74,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 │   └── deploy-logs/          Raw deploy snapshots (use runbooks instead)
 ├── tests/                pytest — services, routers, integration, data generation, ontology
 │   └── integration/      Contract tests (12-scenario wiring, Pydantic models, graph contract)
-├── .github/workflows/    CI — api (pytest + pip-audit + ruff + black) · web (tsc + vitest + audit + build) · cdk (jest + audit)
+├── .github/workflows/    CI — api (pytest + pip-audit + ruff + black) · web (tsc + vitest + eslint + audit + build) · cdk (jest + audit)
 ├── requirements.txt      `-r api/requirements.txt -r loader/requirements.txt` (what CI tests = what ships)
 ├── pyproject.toml        Python 3.12 floor + ruff/black/mypy/pytest config
 ├── CHANGELOG.md          v0.x history
@@ -124,9 +124,9 @@ for the full deploy procedure with safety checks.
 ## Conventions
 
 - **Width tiers** — Two-bucket layout system across all 12 scenario pages:
-  `max-w-4xl mx-auto` (form-narrow: chat, eight-d, insights, rfm, esg, pdm,
-  compliance) and `max-w-7xl mx-auto` (wide-grid: search, spec, substitute,
-  price). `/lane`, `/objects/[type]`, `/codegraph` use full-width by design.
+  `max-w-4xl mx-auto` (form-narrow: eight-d, insights, rfm, esg, pdm,
+  compliance) and `max-w-7xl mx-auto` (wide-grid: chat, search, spec,
+  substitute, price). `/lane`, `/objects/[type]`, `/codegraph` use full-width by design.
 - **SSE for long-running Bedrock** — `/chat` and `/eight-d` use
   `EventSourceResponse` with phase / phase_done / delta / guardrail / result /
   suggested_followups / stop event vocabulary; every stream ends with exactly
@@ -216,6 +216,10 @@ for the full deploy procedure with safety checks.
   required (commit `812b174`).
 - **`web/.next/` in build context** — A stale local `.next/` in the working
   tree poisons docker builds. `.dockerignore` excludes it (commit `d5ba62b`).
+- **Docker context is the repo root** — `scripts/deploy.sh` builds every
+  image with `.` as context, so only the root `.dockerignore` applies (the
+  ones under `api/` and `web/` are never read). Both runtime images run as
+  an unprivileged user (api uid 10001, web `node`).
 - **Cognito LogoutURL exact match** — `logout_uri` must include the trailing
   slash to match the registered URL (commit `eff662d`).
 - **Neptune `~start`/`~end` are internal ids, not application ids** — When
@@ -244,7 +248,7 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (pytest 380 at v0.7.1; web vitest 78; cdk Jest 41)
+  (after the 2026-12 review: pytest 411; web vitest 117; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
   suite, no AWS needed
