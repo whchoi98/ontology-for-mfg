@@ -61,6 +61,11 @@ function toResult(r: EsgResponse): EsgResult {
   return { rows, cbamSteelEur: num(r.cbam_steel_per_100t_eur), synthetic: Boolean(r._synthetic) };
 }
 
+// Table cells: a muted header row, 36px rows, figures right-aligned in mono.
+const TH = "h-9 px-4 text-left text-xs text-ink-500 font-normal whitespace-nowrap";
+const TH_NUM = "h-9 px-4 text-right text-xs text-ink-500 font-normal whitespace-nowrap";
+const TD_NUM = "px-4 text-right font-mono text-xs text-ink-400";
+
 export default function EsgPage() {
   const [plantId, setPlantId] = useState("");
   const [result, setResult] = useState<EsgResult | null>(null);
@@ -94,22 +99,20 @@ export default function EsgPage() {
     { label: "Scope 2 (간접 전력)", value: `${fmtTons(sum(rows.map((r) => r.scope2)))} ${UNIT}`, delta: scopeNote },
     { label: "Scope 3 (공급망)", value: `${fmtTons(sum(rows.map((r) => r.scope3)))} ${UNIT}`, delta: scopeNote },
     {
-      label: "CBAM 환산 (철강 100 t 수입 기준)",
+      label: "CBAM 환산",
       value: result.cbamSteelEur === null ? "—" : `€${result.cbamSteelEur.toLocaleString("en-US")}`,
-      delta: "EU CBAM 2026",
+      delta: "철강 100 t 수입 기준, EU CBAM 2026",
     },
   ] : [];
 
   return (
     <div className="min-h-screen flex flex-col">
       <ScenarioHeader scenario="K" title="ESG / CBAM" tech="Cypher Plant·CarbonScope → Scope 1/2/3 합산 + CBAM 환산 (K-ETS 매핑)" />
-      <div className="flex-1 mx-auto w-full max-w-4xl px-6 py-6">
-        <h1 className="text-2xl font-bold text-ink-50 mb-1">탄소 배출 / ESG</h1>
-        <p className="text-sm text-ink-400 mb-4">공장별 Scope 1/2/3 배출량 + EU CBAM 2026 환산 예시</p>
-        <form onSubmit={submit} className="flex gap-2 mb-6">
+      <div className="flex-1 mx-auto w-full max-w-4xl px-6 py-6 space-y-6">
+        <form onSubmit={submit} className="flex gap-2">
           <select
             aria-label="공장 선택"
-            className="bg-ink-800 border border-ink-700 rounded-md px-3 py-2.5 text-sm text-ink-100 outline-hidden focus:border-accent-500"
+            className="field w-80"
             value={plantId}
             onChange={(e) => setPlantId(e.target.value)}
           >
@@ -118,48 +121,45 @@ export default function EsgPage() {
               <option key={p.id} value={p.id}>{p.id} ({p.name})</option>
             ))}
           </select>
-          <button
-            type="submit"
-            className="bg-accent-500 hover:bg-accent-400 text-ink-950 font-semibold px-4 py-2 rounded-md text-sm transition"
-          >
+          <button type="submit" className="btn btn-primary">
             {loading ? "조회 중..." : "조회"}
           </button>
         </form>
-        {error && <div role="alert" className="mb-4 p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">{error}</div>}
+        {error && <div role="alert" className="notice notice-bad">{error}</div>}
 
         {result?.synthetic && (
-          <div role="status" className="mb-4 p-3 rounded-md bg-amber-500/10 text-amber-200 border border-amber-500/30 text-sm">
+          <div role="status" className="notice notice-warn">
             그래프에서 배출량을 읽지 못해 합성 값으로 표시합니다.
           </div>
         )}
 
         {result && rows.length === 0 && (
-          <div className="p-4 rounded-lg border border-ink-700 bg-ink-900 text-sm text-ink-300">
+          <div className="card p-4 text-sm text-ink-400">
             조회된 공장 배출 데이터가 없습니다.
           </div>
         )}
 
-        {kpis.length > 0 && <div className="mb-6"><KpiStrip kpis={kpis} /></div>}
+        {kpis.length > 0 && <KpiStrip kpis={kpis} />}
 
         {rows.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border border-ink-700 bg-ink-900">
+          <div className="card overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-ink-800">
+              <thead>
                 <tr>
-                  {["공장", "지역", "Scope 1", "Scope 2", "Scope 3", `합계 (${UNIT})`].map((h) => (
-                    <th key={h} className="border-b border-ink-700 px-4 py-3 text-left text-xs text-ink-300 font-semibold">{h}</th>
+                  {["공장", "지역", "Scope 1", "Scope 2", "Scope 3", `합계 (${UNIT})`].map((h, i) => (
+                    <th key={h} className={i < 2 ? TH : TH_NUM}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id} className="border-b border-ink-800 hover:bg-ink-800/60 transition">
-                    <td className="px-4 py-3 font-mono text-xs text-ink-200">{r.id}</td>
-                    <td className="px-4 py-3 text-ink-300">{r.region ?? "—"}</td>
-                    <td className="px-4 py-3 text-ink-200 font-mono">{fmtTons(r.scope1)}</td>
-                    <td className="px-4 py-3 text-ink-200 font-mono">{fmtTons(r.scope2)}</td>
-                    <td className="px-4 py-3 text-ink-200 font-mono">{fmtTons(r.scope3)}</td>
-                    <td className="px-4 py-3 text-ink-50 font-mono font-semibold">{fmtTons(r.total)}</td>
+                  <tr key={r.id} className="h-9 border-t border-ink-700 hover:bg-ink-800 transition-colors">
+                    <td className="px-4"><span className="part-tag">{r.id}</span></td>
+                    <td className="px-4 font-mono text-xs text-ink-400">{r.region ?? "—"}</td>
+                    <td className={TD_NUM}>{fmtTons(r.scope1)}</td>
+                    <td className={TD_NUM}>{fmtTons(r.scope2)}</td>
+                    <td className={TD_NUM}>{fmtTons(r.scope3)}</td>
+                    <td className="px-4 text-right font-mono text-xs font-medium text-ink-100">{fmtTons(r.total)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -27,7 +27,7 @@ export function SidebarAuth() {
 
   if (!me) {
     return (
-      <div className="border-t border-ink-700 px-4 py-3 text-xs text-ink-500 italic">
+      <div className="border-t border-ink-700 px-5 py-3 text-xs text-ink-500">
         세션 확인 중…
       </div>
     );
@@ -36,11 +36,8 @@ export function SidebarAuth() {
   if (!me.authenticated) {
     return (
       <div className="border-t border-ink-700 p-3">
-        <a
-          href={apiUrl('/auth/login')}
-          className="flex items-center justify-center gap-2 w-full px-3 py-2 rounded-md bg-accent-500 text-ink-950 text-xs font-semibold hover:bg-accent-400 transition"
-        >
-          <LogIn className="w-3.5 h-3.5" />
+        <a href={apiUrl('/auth/login')} className="btn btn-primary btn-sm w-full">
+          <LogIn strokeWidth={1.5} />
           로그인
         </a>
       </div>
@@ -50,20 +47,15 @@ export function SidebarAuth() {
   const label = me.email || me.username || me.sub || 'authenticated';
   return (
     <div className="border-t border-ink-700 p-3 space-y-2">
-      <div className="flex items-center gap-2 px-1 min-w-0">
-        <div className="w-7 h-7 rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center shrink-0">
-          <UserIcon className="w-3.5 h-3.5 text-emerald-300" />
-        </div>
+      <div className="flex items-center gap-2 px-2 min-w-0">
+        <UserIcon className="w-4 h-4 shrink-0 text-ink-500" strokeWidth={1.5} />
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] text-ink-400 leading-tight">로그인됨</div>
-          <div className="text-xs text-ink-100 font-medium truncate" title={label}>{label}</div>
+          <div className="text-2xs text-ink-500 leading-4">로그인됨</div>
+          <div className="text-xs text-ink-100 truncate" title={label}>{label}</div>
         </div>
       </div>
-      <a
-        href={apiUrl('/auth/logout')}
-        className="flex items-center justify-center gap-1.5 w-full px-3 py-1.5 rounded-md border border-ink-700 bg-ink-800 text-ink-200 text-xs hover:border-rose-500/40 hover:text-rose-300 transition"
-      >
-        <LogOut className="w-3.5 h-3.5" />
+      <a href={apiUrl('/auth/logout')} className="btn btn-secondary btn-sm w-full">
+        <LogOut strokeWidth={1.5} />
         로그아웃
       </a>
     </div>

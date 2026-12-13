@@ -5,91 +5,67 @@ import { usePathname } from 'next/navigation';
 import {
   Home, Search, MessageSquare, BarChart3, FileSearch, ShieldCheck,
   ArrowLeftRight, Wallet, Truck, TrendingUp, ClipboardList, Leaf,
-  Activity, GitBranch, BookOpen, Package, Boxes, Cpu, Layers,
-  Factory, Building2, Building, Briefcase, MapPin, Award, Scale,
-  FlaskConical, AlertTriangle, Wrench, Cloud, Database, Brain,
-  ListTree, Network, Sparkles, ChevronRight, ClipboardCheck, Code2,
+  Activity, GitBranch, BookOpen, Database, Brain, ListTree,
+  ClipboardCheck, Code2, type LucideIcon,
 } from 'lucide-react';
 
+import { CLASSES } from '@/lib/ontology-meta';
 import { SidebarAuth } from './SidebarAuth';
 import { CompanyLogo } from './CompanyLogo';
 
 type Item = {
   href: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: LucideIcon;
   label: string;
-  badge?: string;
-  match?: (path: string) => boolean;
+  /** Quiet trailing text: a scenario letter or a class label. */
+  hint?: string;
 };
 
 type Section = { title: string; items: Item[] };
 
 const SECTIONS: Section[] = [
   {
-    title: '시나리오 (Scenarios)',
+    title: '시나리오',
     items: [
       { href: '/',             icon: Home,            label: '홈' },
-      { href: '/search',       icon: Search,          label: '의미 검색',       badge: 'A' },
-      { href: '/chat',         icon: MessageSquare,   label: '대화형 에이전트',  badge: 'B' },
-      { href: '/insights',     icon: BarChart3,       label: '인사이트',         badge: 'C' },
-      { href: '/spec',         icon: FileSearch,      label: '스펙 매치',        badge: 'D' },
-      { href: '/compliance',   icon: ShieldCheck,     label: '규제 검증',        badge: 'E' },
-      { href: '/substitute',   icon: ArrowLeftRight,  label: '대체 부품',        badge: 'F' },
-      { href: '/price',        icon: Wallet,          label: '단가/재고 비교',   badge: 'G' },
-      { href: '/lane',         icon: Truck,           label: '글로벌 SCM lane', badge: 'H' },
-      { href: '/rfm',          icon: TrendingUp,      label: '협력사 RFM',      badge: 'I' },
-      { href: '/eight-d',      icon: ClipboardList,   label: '8D / RCA',        badge: 'J' },
-      { href: '/esg',          icon: Leaf,            label: 'ESG / CBAM',      badge: 'K' },
-      { href: '/pdm',          icon: Activity,        label: 'PdM / IoT',       badge: 'L' },
+      { href: '/search',       icon: Search,          label: '의미 검색',       hint: 'A' },
+      { href: '/chat',         icon: MessageSquare,   label: '대화형 에이전트',  hint: 'B' },
+      { href: '/insights',     icon: BarChart3,       label: '인사이트',         hint: 'C' },
+      { href: '/spec',         icon: FileSearch,      label: '스펙 매치',        hint: 'D' },
+      { href: '/compliance',   icon: ShieldCheck,     label: '규제 검증',        hint: 'E' },
+      { href: '/substitute',   icon: ArrowLeftRight,  label: '대체 부품',        hint: 'F' },
+      { href: '/price',        icon: Wallet,          label: '단가/재고 비교',   hint: 'G' },
+      { href: '/lane',         icon: Truck,           label: '글로벌 SCM lane', hint: 'H' },
+      { href: '/rfm',          icon: TrendingUp,      label: '협력사 RFM',      hint: 'I' },
+      { href: '/eight-d',      icon: ClipboardList,   label: '8D / RCA',        hint: 'J' },
+      { href: '/esg',          icon: Leaf,            label: 'ESG / CBAM',      hint: 'K' },
+      { href: '/pdm',          icon: Activity,        label: 'PdM / IoT',       hint: 'L' },
     ],
   },
   {
-    title: '메타 (Ontology)',
+    title: '온톨로지',
     items: [
-      { href: '/schema',     icon: GitBranch,     label: '온톨로지 스키마 (22 클래스)' },
-      { href: '/standards',  icon: BookOpen,      label: '표준 매핑' },
+      { href: '/schema',     icon: GitBranch,      label: '온톨로지 스키마' },
+      { href: '/standards',  icon: BookOpen,       label: '표준 매핑' },
       { href: '/validation', icon: ClipboardCheck, label: '검증 리포트' },
-      { href: '/codegraph',  icon: Code2,         label: '코드 지식 그래프' },
+      { href: '/codegraph',  icon: Code2,          label: '코드 지식 그래프' },
     ],
   },
   {
-    title: '객체 탐색 (Knowledge Graph)',
-    items: [
-      // BOM 계층 (4)
-      { href: '/objects/Product',     icon: Package,        label: '완제품 (Product)' },
-      { href: '/objects/Module',      icon: Boxes,          label: '모듈 (Module)' },
-      { href: '/objects/Component',   icon: Cpu,            label: '부품 (Component)' },
-      { href: '/objects/RawMaterial', icon: Layers,         label: '원자재 (RawMaterial)' },
-      // Supply (5)
-      { href: '/objects/Manufacturer',    icon: Factory,    label: '제조사 (Manufacturer)' },
-      { href: '/objects/Supplier',        icon: Building2,  label: '1차 협력사 (Supplier)' },
-      { href: '/objects/SubSupplier',     icon: Building,   label: '2차 협력사 (SubSupplier)' },
-      { href: '/objects/CustomerAccount', icon: Briefcase,  label: 'OEM 고객 (CustomerAccount)' },
-      { href: '/objects/Plant',           icon: Building2,  label: '공장 (Plant)' },
-      // Geo / Lane (2)
-      { href: '/objects/Region',      icon: MapPin,         label: '지역 (Region — 7개국)' },
-      { href: '/objects/TradeLane',   icon: Truck,          label: '운송 lane (TradeLane)' },
-      // 표준/규제 (4)
-      { href: '/objects/Standard',      icon: BookOpen,       label: '표준 (Standard)' },
-      { href: '/objects/Certification', icon: Award,          label: '인증 (Certification)' },
-      { href: '/objects/Regulation',    icon: Scale,          label: '규제 (Regulation)' },
-      { href: '/objects/Substance',     icon: FlaskConical,   label: '화학물질 (Substance)' },
-      // 품질 (3)
-      { href: '/objects/QualityIncident', icon: AlertTriangle,  label: '품질 인시던트 (QualityIncident)' },
-      { href: '/objects/EightDReport',    icon: ClipboardList,  label: '8D 리포트 (EightDReport)' },
-      { href: '/objects/RootCause',       icon: GitBranch,      label: '근본원인 (RootCause)' },
-      // 운영/ESG (4)
-      { href: '/objects/Telemetry',        icon: Activity,   label: '텔레메트리 (Telemetry)' },
-      { href: '/objects/MaintenanceEvent', icon: Wrench,     label: '정비 이벤트 (MaintenanceEvent)' },
-      { href: '/objects/ESGIndicator',     icon: Leaf,       label: 'ESG 지표 (ESGIndicator)' },
-      { href: '/objects/CarbonScope',      icon: Cloud,      label: '탄소 Scope (CarbonScope)' },
-    ],
+    // 22 classes in domain order (BOM, 공급망, 표준·규제, 품질, 운영·ESG).
+    title: '객체 탐색',
+    items: CLASSES.map((c) => ({
+      href: `/objects/${c.label}`,
+      icon: c.icon,
+      label: c.ko,
+      hint: c.label,
+    })),
   },
   {
-    title: '파이프라인 (Ops)',
+    title: '파이프라인',
     items: [
       { href: '/ops/ingest',    icon: Database,    label: '데이터 적재' },
-      { href: '/ops/guardrail', icon: ShieldCheck, label: '가드레일 (4 토픽)' },
+      { href: '/ops/guardrail', icon: ShieldCheck, label: '가드레일' },
       { href: '/ops/memory',    icon: Brain,       label: '메모리 히스토리' },
       { href: '/ops/eval',      icon: Activity,    label: '평가 결과' },
       { href: '/ops/trace',     icon: ListTree,    label: '도구 호출 트레이스' },
@@ -98,35 +74,42 @@ const SECTIONS: Section[] = [
 ];
 
 function isActive(pathname: string, item: Item): boolean {
-  if (item.match) return item.match(pathname);
   if (item.href === '/') return pathname === '/';
   return pathname === item.href || pathname.startsWith(item.href + '/');
+}
+
+/** Three linked nodes — the product in one glyph. Flat, one colour. */
+function Mark() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden className="shrink-0 text-ink-100">
+      <path d="M6 6.5 14 4.5M6 7.5l5.5 7M14.5 6l-2 8" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+      <circle cx="4.5" cy="7" r="2.5" fill="currentColor" />
+      <circle cx="15.5" cy="4" r="2" fill="currentColor" />
+      <circle cx="12" cy="15.5" r="2.5" fill="currentColor" />
+    </svg>
+  );
 }
 
 export function Sidebar() {
   const pathname = usePathname() ?? '/';
   return (
-    <aside className="w-72 shrink-0 bg-ink-900 border-r border-ink-700 flex flex-col">
-      <div className="h-14 flex items-center justify-between px-5 border-b border-ink-700 gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 shrink-0 rounded-md bg-linear-to-br/srgb from-accent-400 to-accent-600 flex items-center justify-center">
-            <Network className="w-4 h-4 text-ink-950" />
-          </div>
+    <aside className="w-64 shrink-0 bg-ink-975 border-r border-ink-700 flex flex-col">
+      <div className="h-14 shrink-0 flex items-center justify-between gap-2 pl-5 pr-3 border-b border-ink-700">
+        <div className="flex items-center gap-3 min-w-0">
+          <Mark />
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-ink-100 leading-tight truncate">Ontology MFG</div>
-            <div className="text-[10px] text-ink-400 leading-tight truncate">Hi-Tech Demo · v0.7.1</div>
+            <div className="text-[15px] font-semibold text-ink-100 leading-5 truncate">Ontology MFG</div>
+            <div className="text-2xs text-ink-500 leading-4 truncate">Hi-Tech Demo · v0.7.1</div>
           </div>
         </div>
         <CompanyLogo />
       </div>
 
-      <nav className="flex-1 overflow-y-auto py-3">
+      <nav className="flex-1 overflow-y-auto px-3 pb-4">
         {SECTIONS.map((section) => (
-          <div key={section.title} className="mb-4">
-            <div className="px-5 mb-1.5 text-[10px] uppercase tracking-wider text-ink-400 font-semibold">
-              {section.title}
-            </div>
-            <ul>
+          <div key={section.title}>
+            <div className="label px-2 pt-6 pb-2">{section.title}</div>
+            <ul className="space-y-0.5">
               {section.items.map((item) => {
                 const Icon = item.icon;
                 const active = isActive(pathname, item);
@@ -134,24 +117,19 @@ export function Sidebar() {
                   <li key={item.href}>
                     <Link
                       href={item.href}
+                      aria-current={active ? 'page' : undefined}
                       className={[
-                        'flex items-center gap-2.5 mx-2 px-3 py-2 rounded-sm text-sm transition-colors',
+                        'flex items-center gap-2 h-8 px-2 rounded-md text-sm transition-colors',
                         active
-                          ? 'bg-accent-500/10 text-accent-200 ring-1 ring-accent-500/30'
-                          : 'text-ink-200 hover:bg-ink-800 hover:text-ink-100',
+                          ? 'bg-ink-800 text-ink-100 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]'
+                          : 'text-ink-400 hover:bg-ink-900 hover:text-ink-100',
                       ].join(' ')}
                     >
-                      <Icon className={`w-4 h-4 ${active ? 'text-accent-400' : 'text-ink-400'}`} />
-                      <span className="flex-1">{item.label}</span>
-                      {item.badge && (
-                        <span className={[
-                          'text-[10px] font-mono px-1.5 py-0.5 rounded-sm',
-                          active ? 'bg-accent-500/20 text-accent-300' : 'bg-ink-700 text-ink-300',
-                        ].join(' ')}>
-                          {item.badge}
-                        </span>
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-ink-100' : 'text-ink-500'}`} strokeWidth={1.5} />
+                      <span className="flex-1 min-w-0 truncate">{item.label}</span>
+                      {item.hint && (
+                        <span className="shrink-0 font-mono text-2xs text-ink-500">{item.hint}</span>
                       )}
-                      {active && <ChevronRight className="w-3 h-3 text-accent-400" />}
                     </Link>
                   </li>
                 );
@@ -161,11 +139,8 @@ export function Sidebar() {
         ))}
       </nav>
 
-      <div className="border-t border-ink-700 px-4 py-3">
-        <div className="flex items-center gap-2 text-[11px] text-ink-400">
-          <Sparkles className="w-3 h-3 text-accent-400 shrink-0" />
-          <span className="truncate">합성 데이터 · JEDEC / IPC / AEC-Q / IATF / REACH / CBAM</span>
-        </div>
+      <div className="border-t border-ink-700 px-5 py-3 text-2xs text-ink-500 truncate">
+        합성 데이터 · JEDEC, IPC, AEC-Q, IATF, REACH, CBAM
       </div>
 
       <SidebarAuth />

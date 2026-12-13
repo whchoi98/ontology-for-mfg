@@ -2,49 +2,16 @@
 
 import { use, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
-import {
-  Package, Boxes, Cpu, Layers, Factory, Building2, Building, Briefcase,
-  MapPin, Truck, BookOpen, Award, Scale, FlaskConical, AlertTriangle,
-  ClipboardList, GitBranch, Activity, Wrench, Leaf, Cloud,
-  Network as NetworkIcon, Search as SearchIcon, ChevronRight,
-  PanelRightClose, PanelRightOpen,
-} from "lucide-react";
-import { ScenarioHeader } from "@/components/ScenarioHeader";
+import { PanelRightClose, PanelRightOpen, Search as SearchIcon } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { DomainGlyph } from "@/components/DomainGlyph";
 import { getObject, listObjects } from "@/lib/api-client";
+import { classMeta, domainOf } from "@/lib/ontology-meta";
 
 const CytoscapeView = dynamic(
   () => import("@/components/CytoscapeView").then((m) => m.CytoscapeView),
   { ssr: false },
 );
-
-const TYPE_META: Record<
-  string,
-  { ko: string; desc: string; color: string; icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }> }
-> = {
-  Product:          { ko: "완제품",        desc: "최종 판매 단위 — AMZN Tech 5 라인",           color: "#60a5fa", icon: Package },
-  Module:           { ko: "모듈",          desc: "복수 Component 집합 — 디스플레이/인버터 등", color: "#34d399", icon: Boxes },
-  Component:        { ko: "부품",          desc: "개별 부품 SKU — IC/PCB/커넥터/모터 등",       color: "#fbbf24", icon: Cpu },
-  RawMaterial:      { ko: "원자재",        desc: "기초 소재 — 실리콘 웨이퍼, Cu, Al 등",        color: "#a78bfa", icon: Layers },
-  Manufacturer:     { ko: "제조사",        desc: "AMZN Tech 4개 사업부 (HA/HE/VS/Innotek)",     color: "#f472b6", icon: Factory },
-  Supplier:         { ko: "1차 협력사",    desc: "직접 조달 협력사 — RFM 점수 보유",            color: "#fb923c", icon: Building2 },
-  SubSupplier:      { ko: "2차 협력사",    desc: "간접 조달 협력사",                            color: "#94a3b8", icon: Building },
-  CustomerAccount:  { ko: "OEM 고객",     desc: "B2B 납품 계정 — Auto/Tier-1/통신 등",         color: "#22d3ee", icon: Briefcase },
-  Plant:            { ko: "공장",          desc: "생산 시설 — 7개국 분포 (KR/CN/VN/MX/PL/US/IN)", color: "#0ea5e9", icon: Building2 },
-  Region:           { ko: "지역",          desc: "글로벌 SCM 7개국 지역 분류",                  color: "#38bdf8", icon: MapPin },
-  TradeLane:        { ko: "운송 lane",     desc: "글로벌 물류 경로 — IRA/USMCA/CBAM 태그",      color: "#14b8a6", icon: Truck },
-  Standard:         { ko: "표준",          desc: "JEDEC/IPC/AEC-Q/IATF/ISO 등",                color: "#facc15", icon: BookOpen },
-  Certification:    { ko: "인증",          desc: "부품·공장 인증 레코드 (만료일 포함)",          color: "#34d399", icon: Award },
-  Regulation:       { ko: "규제",          desc: "REACH/RoHS/CBAM/IRA/USMCA",                  color: "#f87171", icon: Scale },
-  Substance:        { ko: "화학물질",      desc: "REACH SVHC 250 + RoHS 6+4 + CMR",            color: "#c084fc", icon: FlaskConical },
-  QualityIncident:  { ko: "품질 인시던트",  desc: "품질 이슈 및 불량 사례 — 심각도별",           color: "#fca5a5", icon: AlertTriangle },
-  EightDReport:     { ko: "8D 리포트",     desc: "8D 문제해결 보고서 (D1~D8)",                  color: "#fdba74", icon: ClipboardList },
-  RootCause:        { ko: "근본원인",      desc: "인시던트 근본원인 — Supplier/Component/Plant 연결", color: "#d9f99d", icon: GitBranch },
-  Telemetry:        { ko: "텔레메트리",    desc: "IoT 센서 메타데이터 — 진동/온도/전류 등",      color: "#6ee7b7", icon: Activity },
-  MaintenanceEvent: { ko: "정비 이벤트",   desc: "PM/CM/PdM — 정비 이력",                       color: "#93c5fd", icon: Wrench },
-  ESGIndicator:     { ko: "ESG 지표",     desc: "수자원·폐기물·재해·다양성 등",                 color: "#86efac", icon: Leaf },
-  CarbonScope:      { ko: "탄소 Scope",   desc: "Scope 1/2/3 집계 (Plant × Period)",          color: "#a5b4fc", icon: Cloud },
-};
 
 interface ListItem { id: string; name: string; rank_score?: number; properties?: Record<string, unknown> }
 interface ListResponse { type: string; label: string; total: number; items: ListItem[]; _synthetic?: boolean }
@@ -58,12 +25,19 @@ interface DetailResponse {
   neighbor_summary: Record<string, number>;
 }
 
+function formatValue(v: unknown): string {
+  if (v == null || v === "") return "—";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
 // Next 15+ passes route params as a Promise; client pages unwrap it with
 // React `use()` (sync access was removed in Next 16).
 export default function ObjectTypePage({ params }: { params: Promise<{ type: string }> }) {
   const { type } = use(params);
-  const meta = TYPE_META[type] ?? { ko: type, desc: "", color: "#94a3b8", icon: NetworkIcon };
-  const Icon = meta.icon;
+  const meta = classMeta(type);
+  const typeName = meta?.ko ?? type;
+  const domain = domainOf(type);
 
   const [list, setList] = useState<ListResponse | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -131,90 +105,91 @@ export default function ObjectTypePage({ params }: { params: Promise<{ type: str
     if (!inspectorOpen) setInspectorOpen(true);
   }
 
+  // Neighbour classes of the object in view, in the order the API returns them.
+  const neighbors = detail
+    ? Object.entries(detail.neighbor_summary).map(([label, count]) => ({
+        label, count, ko: classMeta(label)?.ko ?? label, domain: domainOf(label),
+      }))
+    : [];
+  const detailDomain = detail ? domainOf(detail.label) : domain;
+  const detailTypeName = detail ? classMeta(detail.label)?.ko ?? detail.label : typeName;
+
   return (
-    <div className="min-h-screen flex flex-col">
-      <ScenarioHeader
-        title={`객체 탐색 · ${meta.ko}`}
-        tech={`Cypher MATCH(n:${type}) → 1-hop neighbors → Cytoscape 그래프 + 속성 인스펙터`}
-        rightSlot={
-          <div className="flex items-center gap-2">
-            <Link href="/" className="text-xs text-ink-400 hover:text-accent-300">홈</Link>
-            <ChevronRight className="w-3 h-3 text-ink-600" />
-            <span className="text-xs text-ink-200">{meta.ko}</span>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm border ml-2"
-              style={{ borderColor: `${meta.color}60`, color: meta.color, backgroundColor: `${meta.color}14` }}>
-              :{type}
-            </span>
-            {list && (
-              <span className="text-[10px] font-mono text-ink-400">total {list.total}{list._synthetic ? " (demo)" : ""}</span>
-            )}
-          </div>
-        }
-      />
+    <div className="min-h-screen xl:h-screen flex flex-col">
+      <PageHeader title={typeName} meta={`MATCH (n:${type}) 과 1-hop 이웃`} />
 
       <div
         className={[
-          "flex-1 grid grid-cols-1 min-h-0",
+          "flex-1 min-h-0 grid grid-cols-1 xl:grid-rows-[minmax(0,1fr)]",
           inspectorOpen
-            ? "xl:grid-cols-[280px_1fr_340px]"
-            : "xl:grid-cols-[280px_1fr]",
+            ? "xl:grid-cols-[280px_minmax(0,1fr)_320px]"
+            : "xl:grid-cols-[280px_minmax(0,1fr)]",
         ].join(" ")}
       >
         {/* List pane */}
-        <aside className="border-r border-ink-700 bg-ink-900 flex flex-col min-h-0">
-          <div className="p-4 border-b border-ink-700 flex items-center gap-3">
-            <div
-              className="w-9 h-9 rounded-md flex items-center justify-center shrink-0"
-              style={{ backgroundColor: `${meta.color}22`, border: `1px solid ${meta.color}55` }}
-            >
-              <Icon className="w-4 h-4" style={{ color: meta.color }} />
+        <aside className="border-b xl:border-b-0 xl:border-r border-ink-700 bg-ink-900 flex flex-col min-h-0 max-h-80 xl:max-h-none">
+          <div className="px-4 pt-4 pb-3">
+            <div className="flex items-center gap-2 text-xs text-ink-400">
+              <DomainGlyph domain={domain} />
+              <span>{domain.ko}</span>
+              <span className="tag ml-auto">{type}</span>
             </div>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-ink-100 truncate">{meta.ko}</div>
-              <div className="text-[10px] text-ink-400 truncate">{meta.desc}</div>
+            {meta?.desc && <p className="mt-2 text-xs leading-5 text-ink-500">{meta.desc}</p>}
+          </div>
+          <div className="px-4 pb-3 border-b border-ink-700">
+            <div className="relative">
+              <SearchIcon
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-500"
+                strokeWidth={1.5}
+              />
+              <input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="이름 또는 ID"
+                aria-label={`${typeName} 필터`}
+                className="field pl-9"
+              />
             </div>
+            {list && (
+              <div className="mt-2 font-mono text-2xs text-ink-500">
+                {filteredItems.length.toLocaleString()} / {list.total.toLocaleString()}
+                {list._synthetic ? " (데모 데이터)" : ""}
+              </div>
+            )}
           </div>
-          <div className="px-3 py-2 border-b border-ink-700 relative">
-            <SearchIcon className="absolute left-5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-500" />
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder={`${meta.ko} 필터…`}
-              className="w-full rounded-sm bg-ink-800 border border-ink-700 text-xs pl-8 pr-3 py-1.5 text-ink-100 outline-hidden focus:border-accent-500 placeholder:text-ink-500"
-            />
-          </div>
-          <ul className="flex-1 overflow-y-auto">
+          <ul className="flex-1 overflow-y-auto py-1">
             {listError && (
-              <li className="m-3 p-3 rounded-sm text-xs bg-red-500/10 border border-red-500/30 text-red-300">{listError}</li>
+              <li className="notice notice-bad m-3">{listError}</li>
             )}
             {!list && !listError && (
-              <li className="text-xs text-ink-500 italic p-4">로딩 중…</li>
+              <li className="text-xs text-ink-500 px-4 py-3">목록을 불러오는 중</li>
             )}
             {list && filteredItems.length === 0 && (
-              <li className="text-xs text-ink-500 italic p-4">검색 결과 없음</li>
+              <li className="text-xs text-ink-500 px-4 py-3">일치하는 객체가 없습니다</li>
             )}
             {filteredItems.map((it) => {
               const active = it.id === selectedId;
               return (
-                <li key={it.id}>
+                <li key={it.id} className="px-2">
                   <button
                     onClick={() => { setDetailSlug(type); setSelectedId(it.id); }}
+                    aria-current={active ? "true" : undefined}
                     className={[
-                      "w-full text-left px-4 py-2.5 border-b border-ink-700/40 transition",
+                      "w-full h-12 px-2 rounded-md text-left flex flex-col justify-center transition-colors",
                       active
-                        ? "bg-accent-500/10 border-l-2 border-l-accent-500"
-                        : "hover:bg-ink-800",
+                        ? "bg-ink-800 shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]"
+                        : "hover:bg-ink-800/60",
                     ].join(" ")}
                   >
-                    <div className={`text-sm font-medium truncate ${active ? "text-accent-200" : "text-ink-100"}`}>
+                    <span className={`block w-full text-sm truncate ${active ? "text-ink-100 font-medium" : "text-ink-100"}`}>
                       {it.name}
-                    </div>
-                    <div className="flex items-center justify-between mt-0.5">
-                      <span className="text-[10px] font-mono text-ink-500 truncate">{it.id}</span>
+                    </span>
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span className="font-mono text-2xs text-ink-500 truncate">{it.id}</span>
                       {(it.rank_score ?? 0) > 0 && (
-                        <span className="text-[10px] font-mono text-ink-400">·{it.rank_score}</span>
+                        <span className="font-mono text-2xs text-ink-500" title="연결 수 기준 순위 점수">{it.rank_score}</span>
                       )}
-                    </div>
+                    </span>
                   </button>
                 </li>
               );
@@ -223,34 +198,27 @@ export default function ObjectTypePage({ params }: { params: Promise<{ type: str
         </aside>
 
         {/* Graph canvas (1-hop neighborhood) */}
-        <section className="relative min-h-[600px] xl:min-h-0 p-4 flex flex-col">
-          <div className="mb-2 flex items-center gap-2 text-xs flex-wrap">
+        <section className={`relative min-h-[560px] xl:min-h-0 p-4 flex flex-col gap-3 ${inspectorOpen ? "" : "xl:pr-20"}`}>
+          <div className="h-8 flex items-center gap-3 min-w-0">
             {detail ? (
               <>
-                <span
-                  className="px-1.5 py-0.5 rounded-sm font-mono text-[10px] border"
-                  style={{ borderColor: `${meta.color}60`, color: meta.color, backgroundColor: `${meta.color}14` }}
-                >
-                  {detail.label}
+                <span className="flex items-center gap-2 text-xs text-ink-400 shrink-0">
+                  <DomainGlyph domain={detailDomain} />
+                  {detailTypeName}
                 </span>
-                <span className="text-ink-100 font-semibold truncate">{detail.name}</span>
-                <span className="font-mono text-[10px] text-ink-500 truncate">{detail.id}</span>
-                {Object.entries(detail.neighbor_summary).slice(0, 6).map(([lbl, cnt]) => (
-                  <span key={lbl} className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-ink-800 text-ink-300 border border-ink-700">
-                    {lbl} ·{cnt}
-                  </span>
-                ))}
+                <span className="text-sm font-medium text-ink-100 truncate">{detail.name}</span>
+                <span className="part-tag shrink">{detail.id}</span>
               </>
             ) : (
-              <span className="text-ink-500 italic">객체를 선택하세요</span>
+              <span className="text-sm text-ink-500">객체를 선택하세요</span>
             )}
             <button
               type="button"
               onClick={() => setInspectorOpen((v) => !v)}
-              className="ml-auto px-2.5 py-1 text-xs rounded-md border border-ink-600 bg-ink-800 text-ink-200 hover:bg-ink-700 hover:border-accent-500/60 flex items-center gap-1.5"
-              title={inspectorOpen ? "속성 패널 접기" : "속성 패널 펴기"}
+              aria-expanded={inspectorOpen}
+              className="btn btn-secondary btn-sm ml-auto shrink-0"
             >
-              {inspectorOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+              {inspectorOpen ? <PanelRightClose strokeWidth={1.5} /> : <PanelRightOpen strokeWidth={1.5} />}
               {inspectorOpen ? "속성 접기" : "속성 펴기"}
             </button>
           </div>
@@ -261,62 +229,71 @@ export default function ObjectTypePage({ params }: { params: Promise<{ type: str
             </div>
           )}
           {detailError && !detailLoading && (
-            <div className="m-3 p-3 rounded-sm text-sm bg-red-500/10 border border-red-500/30 text-red-300">{detailError}</div>
+            <div className="notice notice-bad">{detailError}</div>
           )}
           {!detailLoading && detail && (
-            <div className="flex-1 min-h-[600px]">
+            <div className="flex-1 min-h-0">
               <CytoscapeView
                 graph={detail.subgraph}
                 anchorIds={[selectedId ?? ""]}
                 onNodeTap={handleNodeTap}
+                height="100%"
+                detail={false}
+                hint="노드를 누르면 그 객체를 중심으로 다시 표시합니다"
               />
             </div>
           )}
           {!detailLoading && !detail && !detailError && (
             <div className="flex-1 flex items-center justify-center text-sm text-ink-500">
-              좌측에서 객체를 선택하면 1-hop 관계 그래프가 표시됩니다.
+              왼쪽 목록에서 객체를 선택하면 1-hop 관계 그래프를 표시합니다
             </div>
           )}
         </section>
 
         {/* Inspector pane */}
         {inspectorOpen && (
-          <aside className="border-l border-ink-700 bg-ink-900 flex flex-col min-h-0">
+          <aside className="border-t xl:border-t-0 xl:border-l border-ink-700 bg-ink-900 flex flex-col min-h-0">
             {detail ? (
-              <>
+              <div className="flex-1 overflow-y-auto pb-20">
                 <div className="p-4 border-b border-ink-700">
-                  <div className="text-[10px] uppercase tracking-wider text-ink-400 mb-0.5">{detail.label}</div>
-                  <h2 className="text-base font-bold text-ink-50 leading-tight">{detail.name}</h2>
-                  <div className="text-[11px] font-mono text-ink-500 mt-1 truncate">id: {detail.id}</div>
-                  {Object.keys(detail.neighbor_summary).length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {Object.entries(detail.neighbor_summary).map(([lbl, cnt]) => (
-                        <span key={lbl} className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-ink-800 text-ink-300 border border-ink-700">
-                          {lbl} ·{cnt}
-                        </span>
+                  <div className="flex items-center gap-2 text-xs text-ink-400">
+                    <DomainGlyph domain={detailDomain} />
+                    {detailTypeName}
+                  </div>
+                  <h2 className="mt-1 text-base font-medium text-ink-100 leading-6 wrap-break-word">{detail.name}</h2>
+                  <div className="mt-2"><span className="part-tag">{detail.id}</span></div>
+                </div>
+
+                {neighbors.length > 0 && (
+                  <div className="p-4 border-b border-ink-700">
+                    <div className="label mb-2">연결된 객체</div>
+                    <ul>
+                      {neighbors.map((n) => (
+                        <li key={n.label} className="h-7 flex items-center gap-2 text-xs">
+                          <DomainGlyph domain={n.domain} />
+                          <span className="flex-1 truncate text-ink-100">{n.ko}</span>
+                          <span className="font-mono text-2xs text-ink-400">{n.count.toLocaleString()}</span>
+                        </li>
                       ))}
-                    </div>
-                  )}
-                </div>
-                <div className="flex-1 overflow-y-auto p-4">
-                  <div className="text-[10px] uppercase tracking-wider text-ink-400 mb-2">속성</div>
-                  <ul className="space-y-2">
+                    </ul>
+                  </div>
+                )}
+
+                <div className="p-4">
+                  <div className="label mb-2">속성</div>
+                  <dl className="space-y-3">
                     {Object.entries(detail.properties).map(([k, v]) => (
-                      <li key={k} className="text-xs">
-                        <div className="text-ink-400 font-mono text-[10px]">{k}</div>
-                        <div className="text-ink-100 wrap-break-word">
-                          {typeof v === "object" && v !== null
-                            ? JSON.stringify(v)
-                            : String(v ?? "—")}
-                        </div>
-                      </li>
+                      <div key={k}>
+                        <dt className="font-mono text-2xs text-ink-500">{k}</dt>
+                        <dd className="text-xs leading-5 text-ink-100 wrap-break-word">{formatValue(v)}</dd>
+                      </div>
                     ))}
-                  </ul>
+                  </dl>
                 </div>
-              </>
+              </div>
             ) : (
-              <div className="flex-1 flex items-center justify-center text-sm text-ink-500 italic px-4 text-center">
-                선택된 객체의 속성과 인접 통계가 여기에 표시됩니다.
+              <div className="flex-1 flex items-center justify-center text-sm text-ink-500 px-6 text-center">
+                선택한 객체의 속성과 연결된 객체 수를 표시합니다
               </div>
             )}
           </aside>

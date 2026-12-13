@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Wallet, Sparkles, Tag, Layers, Search as SearchIcon, Cpu, Truck, Award, MapPin } from "lucide-react";
+import { Loader2, Search as SearchIcon } from "lucide-react";
 
 import { api } from "@/lib/api-client";
 import { ScenarioHeader } from "@/components/ScenarioHeader";
@@ -50,13 +50,6 @@ const SAMPLES: Sample[] = [
   { label: "AMZN-CMP-DIS-00098 OTD 95% 이상 추천",          persona: "scm",   cid: "AMZN-CMP-DIS-00098" },
   { label: "AMZN-CMP-MOT-00686 긴급 조달 (lead time ≤7d)",  persona: "buyer", cid: "AMZN-CMP-MOT-00686" },
 ];
-const PERSONA_TONE: Record<Persona, string> = {
-  buyer:    "border-blue-500/40    bg-blue-500/10    text-blue-200",
-  engineer: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
-  quality:  "border-amber-500/40   bg-amber-500/10   text-amber-200",
-  scm:      "border-rose-500/40    bg-rose-500/10    text-rose-200",
-  plant:    "border-violet-500/40  bg-violet-500/10  text-violet-200",
-};
 const PERSONA_LABEL: Record<Persona, string> = { buyer:"Buyer 구매", engineer:"Engineer R&D", quality:"Quality 품질", scm:"SCM 공급망", plant:"Plant 생산" };
 
 const DASH = "—";
@@ -72,12 +65,25 @@ const fmtPct = (v: unknown) => { const n = num(v); return n === null ? DASH : `$
 /** Older responses lack `*_available`; fall back to scanning the offers. */
 const hasAny = (offers: Offer[], key: keyof Offer) => offers.some((o) => num(o[key]) !== null);
 
-const STOCK_TONE: Record<string, string> = {
-  "충분":     "bg-emerald-500/10 text-emerald-300 border-emerald-500/30",
-  "부족":     "bg-amber-500/10   text-amber-300   border-amber-500/30",
-  "주문생산": "bg-violet-500/10  text-violet-300  border-violet-500/30",
-  "긴급재고": "bg-rose-500/10    text-rose-300    border-rose-500/30",
+// Stock status is a state; anything not listed (주문생산, …) stays neutral.
+const STOCK_BADGE: Record<string, string> = {
+  "충분":     "badge badge-ok",
+  "부족":     "badge badge-warn",
+  "긴급재고": "badge badge-bad",
 };
+
+const MATRIX_COLUMNS: { label: string; numeric?: boolean }[] = [
+  { label: "협력사" },
+  { label: "지역" },
+  { label: "단가", numeric: true },
+  { label: "Δ%", numeric: true },
+  { label: "MOQ", numeric: true },
+  { label: "재고", numeric: true },
+  { label: "리드타임", numeric: true },
+  { label: "OTD", numeric: true },
+  { label: "결함 ppm", numeric: true },
+  { label: "점수", numeric: true },
+];
 
 export default function PricePage() {
   const { setActive } = useActivePersona();
@@ -112,51 +118,52 @@ export default function PricePage() {
   });
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen xl:h-screen flex flex-col">
       <ScenarioHeader scenario="G" title="단가/재고 비교"
         tech="Cypher SUPPLIED_BY → 협력사별 단가/재고/리드타임 매트릭스 + 종합 점수 (price·leadtime·OTD)" />
 
-      <div className="flex-1 grid xl:grid-cols-[340px_1fr_360px] min-h-0">
-        {/* ═══ Left Picker ═══ */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_384px]">
+        {/* Left: component picker */}
         <aside className="border-r border-ink-700 bg-ink-900 flex flex-col min-h-0">
           <div className="p-4 border-b border-ink-700">
-            <h2 className="text-sm font-semibold text-ink-100 flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-sky-400" /> 부품 선택
-            </h2>
-            <p className="text-[10px] text-ink-400 mt-1 leading-relaxed">
-              부품 클릭 → 협력사 단가·재고·리드타임·OTD를 매트릭스로 비교 + 종합 점수 추천.
+            <h2 className="text-sm font-medium text-ink-100">부품 선택</h2>
+            <p className="text-xs text-ink-400 mt-1 leading-relaxed">
+              부품을 선택하면 협력사별 단가, 재고, 리드타임, OTD를 매트릭스로 비교하고 종합 점수로 추천합니다.
             </p>
           </div>
           {!selected && (
-            <div className="p-3 border-b border-ink-700 space-y-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold">추천</div>
-              {SAMPLES.map((s, i) => (
-                <button key={i} onClick={() => { setActive(s.persona); setSelected(s.cid); }}
-                  className="w-full text-left px-2 py-1.5 rounded-sm border border-ink-700 bg-ink-800 hover:border-sky-500/60 transition flex items-center gap-2">
-                  <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-sm border shrink-0 ${PERSONA_TONE[s.persona]}`}>{PERSONA_LABEL[s.persona]}</span>
-                  <span className="text-[11px] text-ink-200 truncate">{s.label}</span>
-                </button>
-              ))}
+            <div className="p-4 border-b border-ink-700">
+              <div className="label mb-2">추천</div>
+              <div className="space-y-2">
+                {SAMPLES.map((s, i) => (
+                  <button key={i} onClick={() => { setActive(s.persona); setSelected(s.cid); }}
+                    className="chip text-xs">
+                    <span className="flex-1 min-w-0">{s.label}</span>
+                    <span className="tag">{PERSONA_LABEL[s.persona]}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           <div className="px-3 py-2 border-b border-ink-700 relative">
-            <SearchIcon className="absolute left-5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-500" />
+            <SearchIcon strokeWidth={1.5} className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-500" />
             <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="부품 필터"
-              className="w-full rounded-sm bg-ink-800 border border-ink-700 text-xs pl-8 pr-3 py-1.5 text-ink-100 outline-hidden focus:border-sky-500 placeholder:text-ink-500" />
+              className="field pl-8" />
           </div>
           <ul className="flex-1 overflow-y-auto">
-            {!samples && <li className="text-xs text-ink-500 italic p-4">로딩 중…</li>}
+            {!samples && <li className="text-xs text-ink-500 p-4">부품 목록을 불러오는 중</li>}
             {filteredSamples.map((p) => {
               const active = p.id === selected;
               return (
                 <li key={p.id}>
                   <button onClick={() => setSelected(p.id)}
-                    className={["w-full text-left px-4 py-2.5 border-b border-ink-700/40 transition",
-                      active ? "bg-sky-500/10 border-l-2 border-l-sky-500" : "hover:bg-ink-800"].join(" ")}>
-                    <div className={`text-sm font-medium truncate ${active ? "text-sky-200" : "text-ink-100"}`}>{p.name}</div>
-                    <div className="flex items-center gap-2 mt-0.5 text-[10px] text-ink-400 font-mono">
-                      <span>{p.id}</span><span>·</span><span>{p.category}</span>
-                      {num(p.unit_price_usd) !== null && <><span>·</span><span>{fmtUsd(p.unit_price_usd)}</span></>}
+                    className={["w-full text-left px-4 py-3 border-b border-ink-700 border-l-2 transition-colors",
+                      active ? "bg-ink-800 border-l-accent-400" : "border-l-transparent hover:bg-ink-800"].join(" ")}>
+                    <div className="text-sm font-medium text-ink-100 truncate">{p.name}</div>
+                    <div className="flex items-center gap-2 mt-1 min-w-0 text-2xs text-ink-500 font-mono">
+                      <span className="part-tag">{p.id}</span>
+                      <span>{p.category}</span>
+                      {num(p.unit_price_usd) !== null && <span>{fmtUsd(p.unit_price_usd)}</span>}
                     </div>
                   </button>
                 </li>
@@ -165,57 +172,55 @@ export default function PricePage() {
           </ul>
         </aside>
 
-        {/* ═══ Center ═══ */}
-        <section className="flex flex-col min-h-0 overflow-y-auto">
-          <div className="px-6 py-5">
-            <h1 className="text-2xl font-bold text-ink-50 mb-1 flex items-center gap-2">
-              <Wallet className="w-6 h-6 text-sky-400" /> 단가 / 재고 비교
-            </h1>
-            <p className="text-sm text-ink-400">협력사별 단가·재고·lead time·OTD 매트릭스. 종합 점수가 가장 높은 협력사를 추천합니다.</p>
-          </div>
-          {error && <div className="mx-6 mb-4 p-3 rounded-md bg-red-500/10 text-red-300 border border-red-500/30 text-sm">{error}</div>}
-          {loading && <div className="mx-6 text-sm text-ink-400">분석 중…</div>}
+        {/* Centre: component, summary, supplier matrix */}
+        <section className="flex flex-col min-h-0 overflow-y-auto px-6 py-6">
+          <p className="text-sm text-ink-400 mb-4">종합 점수가 가장 높은 협력사를 추천합니다</p>
+          {error && <div className="notice notice-bad mb-4">{error}</div>}
+          {loading && (
+            <div className="flex items-center gap-2 text-sm text-ink-400">
+              <Loader2 strokeWidth={1.5} className="w-4 h-4 animate-spin" />
+              분석 중
+            </div>
+          )}
           {result && (
-            <div className="px-6 pb-6 space-y-5">
-              <article className="p-5 rounded-lg border border-sky-500/30 bg-linear-to-br/srgb from-sky-500/10 to-sky-500/0">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] uppercase tracking-wider text-sky-300 font-semibold mb-1">Component</div>
-                    <h2 className="text-lg font-bold text-ink-50 truncate">{result.original.name}</h2>
-                    <div className="flex flex-wrap gap-2 text-[10px] font-mono text-ink-300 mt-2">
-                      <span>{result.original.id}</span>
-                      <span><Layers className="inline w-3 h-3 mr-1" />{result.original.category}</span>
-                      <span>월 수요 {fmtInt(result.original.monthly_demand_units)}개</span>
-                      {result.original.current_supplier && (
-                        <span><Tag className="inline w-3 h-3 mr-1" />현재: {result.original.current_supplier}</span>
-                      )}
-                    </div>
-                  </div>
-                  {result.summary.best_supplier_name && (
-                    <div className="shrink-0 px-3 py-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10">
-                      <div className="text-[9px] uppercase tracking-wider text-emerald-300 font-semibold">추천</div>
-                      <div className="text-sm font-bold text-emerald-200">{result.summary.best_supplier_name}</div>
-                    </div>
-                  )}
+            <div className="space-y-6">
+              <article className="card p-5">
+                <div className="label mb-1">Component</div>
+                <h2 className="text-lg font-medium text-ink-100 truncate">{result.original.name}</h2>
+                <div className="mt-2">
+                  <span className="part-tag">{result.original.id}</span>
                 </div>
+                <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-3 text-xs">
+                  <Field label="카테고리">{result.original.category}</Field>
+                  <Field label="월 수요"><span className="font-mono">{fmtInt(result.original.monthly_demand_units)}개</span></Field>
+                  {result.original.current_supplier && (
+                    <Field label="현재 협력사">{result.original.current_supplier}</Field>
+                  )}
+                  {result.summary.best_supplier_name && (
+                    <Field label="추천 협력사">{result.summary.best_supplier_name}</Field>
+                  )}
+                </dl>
               </article>
 
               <SummaryStats summary={result.summary} offers={result.offers} />
 
               <article>
-                <h3 className="text-sm font-semibold text-ink-100 mb-2 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-sky-400" /> 협력사 매트릭스 ({result.offers.length})
+                <h3 className="text-sm font-medium text-ink-100 mb-2">
+                  협력사 매트릭스 <span className="font-mono font-normal text-ink-500">{result.offers.length}</span>
                 </h3>
-                <div className="overflow-x-auto rounded-lg border border-ink-700">
-                  <table className="w-full text-sm bg-ink-900">
-                    <thead className="bg-ink-800">
+                <div className="card overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
                       <tr>
-                        {["협력사", "지역", "단가", "Δ%", "MOQ", "재고", "Lead", "OTD", "결함 ppm", "점수"].map((h) => (
-                          <th key={h} className="border-b border-ink-700 px-3 py-2 text-left text-[10px] text-ink-300 font-semibold uppercase tracking-wider whitespace-nowrap">{h}</th>
+                        {MATRIX_COLUMNS.map((c) => (
+                          <th key={c.label}
+                            className={`border-b border-ink-700 px-3 py-2 text-2xs text-ink-500 font-medium whitespace-nowrap ${c.numeric ? "text-right" : "text-left"}`}>
+                            {c.label}
+                          </th>
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="bg-ink-900">
+                    <tbody>
                       {result.offers.map((o, i) => {
                         const isBest = o.supplier_id === result.summary.best_supplier_id;
                         const delta = num(o.price_delta_pct);
@@ -224,46 +229,32 @@ export default function PricePage() {
                         const score = num(o.composite_score);
                         const lead = num(o.leadtime_days);
                         return (
-                          <tr key={i} className={`border-b border-ink-800 transition ${isBest ? "bg-emerald-500/10 hover:bg-emerald-500/15" : "hover:bg-ink-800/60"}`}>
-                            <td className="px-3 py-2.5 text-ink-100 whitespace-nowrap">
-                              <div className="font-medium flex items-center gap-1.5">
+                          <tr key={i} className="border-b border-ink-700 last:border-b-0 transition-colors hover:bg-ink-800">
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <div className="flex items-center gap-2 font-medium text-ink-100">
                                 {o.supplier_name}
-                                {isBest && <Award className="w-3.5 h-3.5 text-emerald-400" />}
+                                {isBest && <span className="badge badge-ok">추천</span>}
                               </div>
-                              <div className="text-[10px] font-mono text-ink-500">{o.supplier_id}</div>
+                              <div className="mt-1"><span className="part-tag">{o.supplier_id}</span></div>
                             </td>
-                            <td className="px-3 py-2.5 text-ink-300 font-mono whitespace-nowrap">
-                              <MapPin className="inline w-3 h-3 mr-1 text-ink-500" />{o.region || DASH}
-                            </td>
-                            <td className="px-3 py-2.5 text-ink-100 font-mono whitespace-nowrap">{fmtUsd(o.unit_price_usd)}</td>
-                            <td className={`px-3 py-2.5 font-mono whitespace-nowrap ${delta === null || delta === 0 ? "text-ink-400" : delta < 0 ? "text-emerald-300" : "text-amber-300"}`}>
+                            <td className="px-3 py-2 font-mono text-xs text-ink-400 whitespace-nowrap">{o.region || DASH}</td>
+                            <td className="px-3 py-2 font-mono text-xs text-ink-100 text-right whitespace-nowrap">{fmtUsd(o.unit_price_usd)}</td>
+                            <td className="px-3 py-2 font-mono text-xs text-ink-400 text-right whitespace-nowrap">
                               {delta === null ? DASH : `${delta > 0 ? "+" : ""}${delta}%`}
                             </td>
-                            <td className="px-3 py-2.5 text-ink-300 font-mono whitespace-nowrap">{fmtInt(o.moq)}</td>
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <div className="text-ink-200 font-mono text-xs">{fmtInt(o.stock_units)}</div>
-                              {o.stock_status && (
-                                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-sm border ${STOCK_TONE[o.stock_status] ?? "bg-ink-700 text-ink-300 border-ink-600"}`}>
-                                  {o.stock_status}
-                                </span>
-                              )}
+                            <td className="px-3 py-2 font-mono text-xs text-ink-400 text-right whitespace-nowrap">{fmtInt(o.moq)}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <div className="flex items-center justify-end gap-2">
+                                <span className="font-mono text-xs text-ink-100">{fmtInt(o.stock_units)}</span>
+                                {o.stock_status && (
+                                  <span className={STOCK_BADGE[o.stock_status] ?? "badge"}>{o.stock_status}</span>
+                                )}
+                              </div>
                             </td>
-                            <td className="px-3 py-2.5 text-ink-100 font-mono whitespace-nowrap"><Truck className="inline w-3 h-3 mr-1 text-ink-500" />{lead === null ? DASH : `${lead}일`}</td>
-                            <td className="px-3 py-2.5 font-mono whitespace-nowrap">
-                              <span className={otd === null ? "text-ink-400" : otd >= 0.95 ? "text-emerald-300" : otd >= 0.90 ? "text-amber-300" : "text-rose-300"}>
-                                {fmtPct(otd)}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 font-mono whitespace-nowrap">
-                              <span className={ppm === null ? "text-ink-400" : ppm <= 100 ? "text-emerald-300" : ppm <= 300 ? "text-amber-300" : "text-rose-300"}>
-                                {ppm === null ? DASH : ppm}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 font-mono font-bold whitespace-nowrap">
-                              <span className={score === null ? "text-ink-400" : score >= 70 ? "text-emerald-300" : score >= 50 ? "text-amber-300" : "text-rose-300"}>
-                                {score === null ? DASH : score}
-                              </span>
-                            </td>
+                            <td className="px-3 py-2 font-mono text-xs text-ink-100 text-right whitespace-nowrap">{lead === null ? DASH : `${lead}일`}</td>
+                            <td className="px-3 py-2 font-mono text-xs text-ink-100 text-right whitespace-nowrap">{fmtPct(otd)}</td>
+                            <td className="px-3 py-2 font-mono text-xs text-ink-100 text-right whitespace-nowrap">{ppm === null ? DASH : ppm}</td>
+                            <td className="px-3 py-2 font-mono text-xs font-medium text-ink-100 text-right whitespace-nowrap">{score === null ? DASH : score}</td>
                           </tr>
                         );
                       })}
@@ -274,16 +265,23 @@ export default function PricePage() {
             </div>
           )}
           {!result && !loading && !error && (
-            <div className="flex-1 flex items-center justify-center text-sm text-ink-500 italic px-6 text-center">
-              <div><Cpu className="w-12 h-12 text-ink-600 mx-auto mb-3" />좌측에서 부품을 선택하세요.</div>
+            <div className="flex-1 flex items-center justify-center text-sm text-ink-500 text-center">
+              좌측에서 부품을 선택하세요
             </div>
           )}
         </section>
 
-        {/* ═══ Right: graph ═══ */}
-        <aside className="border-l border-ink-700 bg-ink-900 p-3 min-h-[400px] xl:min-h-0">
-          {result ? <CytoscapeView graph={result.subgraph} anchorIds={[result.original.id]} /> : (
-            <div className="h-full flex items-center justify-center text-xs text-ink-500 italic">그래프</div>
+        {/* Right: graph */}
+        {/* The bottom padding keeps the graph clear of the chat launcher. */}
+        <aside className="border-l border-ink-700 bg-ink-900 p-3 pb-20 flex flex-col min-h-120 xl:min-h-0">
+          {result ? (
+            <div className="flex-1 min-h-0">
+              <CytoscapeView graph={result.subgraph} anchorIds={[result.original.id]} height="100%" />
+            </div>
+          ) : (
+            <div className="flex-1 flex items-center justify-center px-6 text-center text-sm text-ink-500">
+              부품을 선택하면 부품, 협력사, 지역의 관계 그래프가 표시됩니다
+            </div>
           )}
         </aside>
       </div>
@@ -296,21 +294,29 @@ function SummaryStats({ summary: s, offers }: { summary: PriceResponse["summary"
   const leadOk = s.leadtime_available ?? hasAny(offers, "leadtime_days");
   const otdOk = hasAny(offers, "otd");  // avg_otd is 0 when no offer carries OTD
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4 gap-2">
       <Stat label="협력사 수" value={`${s.supplier_count ?? offers.length}`} />
       <Stat label="단가 범위 (USD)" value={priceOk ? `${fmtUsd(s.min_unit_price_usd)} – ${fmtUsd(s.max_unit_price_usd)}` : NO_DATA} />
       <Stat label="리드타임 범위" value={leadOk ? `${fmtInt(s.min_leadtime_days)} – ${fmtInt(s.max_leadtime_days)}일` : NO_DATA} />
-      <Stat label="평균 OTD" value={otdOk ? fmtPct(s.avg_otd) : NO_DATA} tone={otdOk ? "good" : undefined} />
+      <Stat label="평균 OTD" value={otdOk ? fmtPct(s.avg_otd) : NO_DATA} />
     </div>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "good"|"warn" }) {
-  const cls = tone === "good" ? "text-emerald-300" : tone === "warn" ? "text-amber-300" : "text-ink-100";
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="p-3 rounded-sm border border-ink-700 bg-ink-800">
-      <div className="text-[10px] text-ink-400">{label}</div>
-      <div className={`text-sm font-mono font-bold ${cls}`}>{value}</div>
+    <div>
+      <dt className="text-2xs text-ink-500">{label}</dt>
+      <dd className="mt-1 text-ink-100">{children}</dd>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="card p-4">
+      <div className="text-xs text-ink-500">{label}</div>
+      <div className="mt-1 font-mono text-base font-medium text-ink-100">{value}</div>
     </div>
   );
 }
