@@ -25,3 +25,12 @@ cdk.out/
 # Local-only docs/scripts
 graphify-out/
 .claude/
+
+# Never COPY'd by api/, web/ or loader/ Dockerfiles — keep them out of the context
+# (.git + infra-cdk/node_modules were ~340 MB of it).
+.git/
+.github/
+docs/
+tests/
+infra-cdk/
+scripts/
