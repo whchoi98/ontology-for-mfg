@@ -44,9 +44,16 @@ accepts. Check these before swapping to another model:
   or edit them when changing the agent.
 - **Profiles** — Sonnet 5.5 is offered as a `global.*` inference profile
   only (no `apac.*`).
-- The Haiku tier (8D writer, follow-ups, community labeller) stays on Haiku
-  4.5 and still sends `temperature`; moving it to a 5.x model needs the same
-  request-shape review.
+- The API's Haiku tier (8D writer, follow-ups) stays on Haiku 4.5 and still
+  sends `temperature`; moving it to a 5.x model needs the same request-shape
+  review. The offline community labeller went through it on 2026-12-13
+  (Haiku 5.5: no `temperature`, effort `low`, `maxTokens` 1024 because
+  thinking counts toward it).
+- **What 5.5 models reject on `bedrock-runtime`** (each a
+  `ValidationException`, measured 2026-12-13): `temperature` on Haiku 5.5 and
+  Sonnet 5.5; a forced `tool_choice` (`tool` / `any`) on Sonnet 5.5. Haiku 4.5
+  rejects `effort`, so a helper that serves both generations sends it only on
+  request (`data/synthetic/_bedrock.py`).
 
 ## When to use
 
@@ -155,4 +162,4 @@ own pace.
 - `api/services/agent.py` — chat request shape (`_MAX_TOKENS`, effort, reasoning replay)
 - `api/services/eight_d_writer.py:48` — writer model selection
 - `api/routers/eight_d.py:_short_model_label` — UI chip label mapping
-- `scripts/label_communities.py:32` — graphify labeller model id
+- `scripts/label_communities.py:39` — graphify labeller model id (`MODEL_ID`)

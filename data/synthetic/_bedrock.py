@@ -37,26 +37,36 @@ def call_with_tool(
     user: str,
     tool: dict,
     region: str = "ap-northeast-2",
-    max_tokens: int = 4096,
-    temperature: float = 0.4,
+    max_tokens: int = 8192,
+    effort: str | None = None,
 ) -> list[dict]:
     """Invoke Bedrock with anthropic-style tool-use. Returns the `items` array from the tool input.
 
+    The request is one Claude Sonnet 5.5 accepts: no sampling parameters and `tool_choice: auto`
+    (a forced tool or a `temperature` is a 400 there), so the system prompt asks for the tool by
+    name. `auto` does not guarantee the call — an empty list means the model answered in text.
+    Thinking is on by default on the 5.5 models and counts toward `max_tokens`.
+
+    `effort` (low | medium | high | xhigh | max) is sent only when given: Haiku 4.5 rejects it.
+
     Caller is responsible for validating each item with their pydantic schema and retrying on
-    pydantic ValidationError (typically by reducing batch size).
+    an empty list or a pydantic ValidationError (typically by reducing batch size).
     """
     client = boto3.client("bedrock-runtime", region_name=region)
-    body = json.dumps(
-        {
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "system": system,
-            "messages": [{"role": "user", "content": user}],
-            "tools": [tool],
-            "tool_choice": {"type": "tool", "name": tool["name"]},
-        }
-    )
+    request: dict = {
+        "anthropic_version": "bedrock-2023-05-31",
+        "max_tokens": max_tokens,
+        "system": (
+            f"{system}\n\nReturn the result by calling the `{tool['name']}` tool exactly once. "
+            "Do not answer in text."
+        ),
+        "messages": [{"role": "user", "content": user}],
+        "tools": [tool],
+        "tool_choice": {"type": "auto"},
+    }
+    if effort:
+        request["output_config"] = {"effort": effort}
+    body = json.dumps(request)
     resp = client.invoke_model(modelId=model_id, body=body)
     payload = json.loads(resp["body"].read())
     for block in payload.get("content", []):
@@ -65,5 +75,9 @@ def call_with_tool(
     return []
 
 
-DEFAULT_SONNET = os.environ.get("MFG_SONNET_MODEL_ID", "anthropic.claude-sonnet-4-6-v1:0")
-DEFAULT_HAIKU = os.environ.get("MFG_HAIKU_MODEL_ID", "anthropic.claude-haiku-4-5-20251001-v1:0")
+# Global cross-region inference profiles — the same fallbacks as api/config.py, which reads the
+# same two variables (tests/data/test_bedrock_helper.py compares them).
+DEFAULT_SONNET = os.environ.get("MFG_SONNET_MODEL_ID", "global.anthropic.claude-sonnet-5-5")
+DEFAULT_HAIKU = os.environ.get(
+    "MFG_HAIKU_MODEL_ID", "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+)

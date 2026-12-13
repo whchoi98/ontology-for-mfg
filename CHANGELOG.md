@@ -1,5 +1,31 @@
 # CHANGELOG.md
 
+## Unreleased — 2026-12-13 (global inference profiles)
+
+Model ids and request shapes of the two dev-side Bedrock callers. Not part
+of v0.8.0; nothing here runs in the deployed services, so it needs no
+deploy.
+
+### Models
+- Every Claude model id the code uses is a `global.*` cross-region inference
+  profile. `scripts/label_communities.py` moves from Haiku 4.5 to
+  `global.anthropic.claude-haiku-5-5`; `data/synthetic/_bedrock.py` defaults
+  to `global.anthropic.claude-sonnet-5-5` (was the bare Sonnet 4.6 id) and to
+  the global Haiku 4.5 profile — the `api/config.py` fallbacks, now compared
+  by a test. The chat agent was already on Sonnet 5.5 global; the API's Haiku
+  tier (8D writer, follow-ups) stays on Haiku 4.5 global.
+- Request shapes follow the models (each rejection measured against Bedrock):
+  the labeller drops `temperature`, sends effort `low` and `maxTokens` 1024
+  (thinking counts toward it); `call_with_tool` drops `temperature` and the
+  forced `tool_choice`, asks for the tool in the system prompt, and sends
+  `effort` only on request (Haiku 4.5 rejects it). With the id alone changed
+  the labeller would have ended normally with 188 `Community N` labels.
+- Live check: 188 / 188 communities labelled in 13.8 s with no fallback;
+  `call_with_tool` returns items on Sonnet 5.5 and on Haiku 4.5. The shipped
+  `web/public/codegraph/*` labels were not regenerated.
+
+Tests: pytest 428 (+9 since 0.8.0).
+
 ## 0.8.0 — 2026-12-13 (UI redesign · readable graphs · maintenance review)
 
 Two passes since 0.7.1. The web UI is rebuilt on one set of tokens and the
@@ -7,6 +33,8 @@ graphs are laid out so they can be read; that pass follows the "unslop"
 method by Damir Sokolovsky (@heydamir, CC BY 4.0). Before it, a review of
 the API, the web app, the CDK stacks and CI (PR #1), listed under
 "Review" below.
+The review was rolled out on 2026-12-13 before the version bump (api
+`aa5b8c83ff21`, web `9b6dbbc3b678`, Edge / Compute / Observability stacks).
 
 ### Design system
 - `app/globals.css`: one graphite ramp (`ink-*`), one accent (selection,

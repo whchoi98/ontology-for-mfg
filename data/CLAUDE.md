@@ -108,7 +108,9 @@ full procedure with verify queries.
   same across runs; do not change without bumping a version. New concerns
   (e.g. `sourcing.py`) get their own RNG so they don't reshuffle the BOM
 - **Generation never calls Bedrock** — `enrich_components.py` is rule-based;
-  `_bedrock.py` is an unused helper kept for parity with retail. `make data`
+  `_bedrock.py` is an unused helper kept for parity with retail (its default
+  model ids are the `api/config.py` ones, and its request is the shape
+  Sonnet 5.5 accepts: `tool_choice: auto`, no `temperature`). `make data`
   needs no AWS credentials (only `load-search` embeds via Bedrock)
 - **public/ vs synthetic/** — `public/` modules are frozen sets of
   real-world standards / regulations / substances (materialised as
