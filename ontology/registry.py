@@ -44,6 +44,11 @@ class NodeSpec:
     id_field: str = "id"  # record field holding the application id
     serialized_lists: tuple[str, ...] = ()  # list fields the API reads as node props
     comment: str = ""
+    ko: str = ""  # Korean class name (web/lib/ontology-meta.ts mirrors it)
+    # A traversal may start here: nodes of this class are indexed in mfg-search by name
+    # (data/load_search.py) and named as entry points in the chat prompt. High-volume leaf
+    # classes (Telemetry, MaintenanceEvent, …) are reached from an entry node instead.
+    entry: bool = False
 
     @property
     def is_reference(self) -> bool:
@@ -111,8 +116,8 @@ GROUPS: dict[str, str] = {
 
 NODES: tuple[NodeSpec, ...] = (
     # BOM 계층 (4)
-    NodeSpec("Product", "BOM", "products"),
-    NodeSpec("Module", "BOM", "modules"),
+    NodeSpec("Product", "BOM", "products", ko="완제품", entry=True),
+    NodeSpec("Module", "BOM", "modules", ko="모듈", entry=True),
     NodeSpec(
         "Component",
         "BOM",
@@ -120,41 +125,48 @@ NODES: tuple[NodeSpec, ...] = (
         serialized_lists=("standards", "substances"),
         comment="standards / substances are also kept as comma-joined props "
         "(read by /compliance and /substitute)",
+        ko="부품",
+        entry=True,
     ),
-    NodeSpec("RawMaterial", "BOM", "raw_materials"),
+    NodeSpec("RawMaterial", "BOM", "raw_materials", ko="원자재", entry=True),
     # Supply 양면 (5)
-    NodeSpec("Manufacturer", "Supply", "manufacturers"),
-    NodeSpec("Supplier", "Supply", "suppliers"),
-    NodeSpec("SubSupplier", "Supply", "sub_suppliers"),
-    NodeSpec("CustomerAccount", "Supply", "customers"),
-    NodeSpec("Plant", "Supply", "plants"),
+    NodeSpec("Manufacturer", "Supply", "manufacturers", ko="제조사", entry=True),
+    NodeSpec("Supplier", "Supply", "suppliers", ko="1차 협력사", entry=True),
+    NodeSpec("SubSupplier", "Supply", "sub_suppliers", ko="2차 협력사", entry=True),
+    NodeSpec("CustomerAccount", "Supply", "customers", ko="OEM 고객", entry=True),
+    NodeSpec("Plant", "Supply", "plants", ko="공장", entry=True),
     # Geo / 운송 (2)
-    NodeSpec("Region", "Geo", "public:regions"),
+    NodeSpec("Region", "Geo", "public:regions", ko="지역", entry=True),
     NodeSpec(
         "TradeLane",
         "Geo",
         "lanes",
         serialized_lists=("regulations",),
         comment="regulations also kept as a comma-joined prop (read by /lane)",
+        ko="운송 lane",
+        entry=True,
     ),
     # 표준 / 규제 (4)
-    NodeSpec("Standard", "Compliance", "public:standards"),
-    NodeSpec("Certification", "Compliance", "certifications"),
-    NodeSpec("Regulation", "Compliance", "public:regulations"),
-    NodeSpec("Substance", "Compliance", "public:substances", id_field="cas_id"),
+    NodeSpec("Standard", "Compliance", "public:standards", ko="표준", entry=True),
+    NodeSpec("Certification", "Compliance", "certifications", ko="인증"),
+    NodeSpec("Regulation", "Compliance", "public:regulations", ko="규제", entry=True),
+    NodeSpec(
+        "Substance", "Compliance", "public:substances", id_field="cas_id", ko="화학물질", entry=True
+    ),
     # 품질 (3)
-    NodeSpec("QualityIncident", "Quality", "incidents"),
-    NodeSpec("EightDReport", "Quality", "eight_d_reports"),
-    NodeSpec("RootCause", "Quality", "root_causes"),
+    NodeSpec("QualityIncident", "Quality", "incidents", ko="품질 인시던트", entry=True),
+    NodeSpec("EightDReport", "Quality", "eight_d_reports", ko="8D 리포트"),
+    NodeSpec("RootCause", "Quality", "root_causes", ko="근본원인"),
     # 운영 / ESG (4)
-    NodeSpec("Telemetry", "Ops", "telemetry", id_field="sensor_id"),
-    NodeSpec("MaintenanceEvent", "Ops", "maintenance"),
-    NodeSpec("ESGIndicator", "Ops", "esg_indicators"),
+    NodeSpec("Telemetry", "Ops", "telemetry", id_field="sensor_id", ko="텔레메트리"),
+    NodeSpec("MaintenanceEvent", "Ops", "maintenance", ko="정비 이벤트"),
+    NodeSpec("ESGIndicator", "Ops", "esg_indicators", ko="ESG 지표"),
     NodeSpec(
         "CarbonScope",
         "Ops",
         "esg_carbon_scopes",
         comment="id = CS-<plant_id>-S<scope>-<period> (data.schemas.carbon_scope_id)",
+        ko="탄소 Scope",
     ),
 )
 
@@ -323,6 +335,11 @@ def node_spec(label: str) -> NodeSpec:
     raise KeyError(label)
 
 
+def entry_labels() -> list[str]:
+    """Classes a traversal may start from (see `NodeSpec.entry`)."""
+    return [n.label for n in NODES if n.entry]
+
+
 def rel_types() -> list[str]:
     seen: dict[str, None] = {}
     for e in EDGES:
@@ -414,6 +431,7 @@ __all__ = [
     "EdgeSpec",
     "NodeSpec",
     "endpoints",
+    "entry_labels",
     "labels",
     "node_spec",
     "rel_types",

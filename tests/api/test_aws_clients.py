@@ -31,6 +31,15 @@ def test_bedrock_clients_have_bounded_timeouts_and_retries(factory):
     assert cfg.retries == {"mode": "standard", "max_attempts": 2}
 
 
+def test_secrets_client_is_bounded_too():
+    """The document store reads the Aurora secret under its connect lock: an
+    unreachable endpoint must fail in seconds, not park the store for minutes."""
+    cfg = _config_for(ac.secretsmanager)
+    assert cfg is not None
+    assert cfg.connect_timeout <= 5 and cfg.read_timeout <= 10
+    assert cfg.retries == {"mode": "standard", "max_attempts": 2}
+
+
 def test_factories_are_cached():
     """Thread-safety: boto3 client *creation* is not thread-safe, so callers
     must share the cached instance instead of building one per call."""

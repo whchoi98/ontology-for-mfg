@@ -1,0 +1,187 @@
+"""`api/services/store.py` — the document store behind competency questions and metrics.
+
+The same behaviour is asserted on the in-memory fallback and on PostgreSQL. The
+PostgreSQL half runs only when `MFG_TEST_PG_DSN` points at a disposable database."""
+
+from __future__ import annotations
+
+import os
+import uuid
+
+import pytest
+
+from api.services import store as st
+
+PG_DSN = os.environ.get("MFG_TEST_PG_DSN", "")
+
+
+@pytest.fixture(params=["memory", "postgres"])
+def docs(request):
+    if request.param == "memory":
+        yield st.MemoryStore(), f"t{uuid.uuid4().hex[:8]}"
+        return
+    if not PG_DSN:
+        pytest.skip("MFG_TEST_PG_DSN not set")
+    store = st.PostgresStore(PG_DSN)
+    kind = f"t{uuid.uuid4().hex[:8]}"
+    yield store, kind
+    for doc in store.list(kind):
+        store.delete(kind, doc["id"])
+    store.delete("_seed", kind)
+
+
+def test_create_get_list_delete(docs):
+    store, kind = docs
+    store.create(kind, "b", {"id": "b", "n": 2})
+    store.create(kind, "a", {"id": "a", "n": 1})
+    assert store.get(kind, "a") == {"id": "a", "n": 1}
+    assert [d["id"] for d in store.list(kind)] == ["a", "b"]  # ordered by id
+    assert store.get(kind, "missing") is None
+    assert store.delete(kind, "a") is True
+    assert store.delete(kind, "a") is False
+    assert [d["id"] for d in store.list(kind)] == ["b"]
+
+
+def test_kinds_do_not_see_each_other(docs):
+    store, kind = docs
+    store.create(kind, "x", {"id": "x"})
+    assert store.list(kind + "z") == []
+    assert store.get(kind + "z", "x") is None
+
+
+def test_create_refuses_an_id_that_exists(docs):
+    store, kind = docs
+    store.create(kind, "a", {"id": "a", "n": 1})
+    with pytest.raises(st.AlreadyExists):
+        store.create(kind, "a", {"id": "a", "n": 2})
+    assert store.get(kind, "a")["n"] == 1
+
+
+def test_mutate_changes_one_document_and_fails_on_a_missing_one(docs):
+    store, kind = docs
+    store.create(kind, "a", {"id": "a", "n": 1})
+    out = store.mutate(kind, "a", lambda d: {**d, "n": d["n"] + 1})
+    assert out["n"] == 2 and store.get(kind, "a")["n"] == 2
+    with pytest.raises(st.NotFound):
+        store.mutate(kind, "missing", lambda d: d)
+
+
+def test_an_exception_inside_mutate_leaves_the_document_untouched(docs):
+    store, kind = docs
+    store.create(kind, "a", {"id": "a", "n": 1})
+
+    def refuse(doc):
+        doc["n"] = 99
+        raise ValueError("no")
+
+    with pytest.raises(ValueError):
+        store.mutate(kind, "a", refuse)
+    assert store.get(kind, "a")["n"] == 1
+
+
+def test_seed_runs_once_per_version_and_keeps_edits_and_deletions(docs):
+    store, kind = docs
+    built_in = [("a", {"id": "a", "n": 1}), ("b", {"id": "b", "n": 1})]
+    store.seed(kind, built_in, 1)
+    store.mutate(kind, "a", lambda d: {**d, "n": 5})
+    store.delete(kind, "b")
+
+    store.seed(kind, built_in, 1)  # same version: nothing happens
+    assert [d["id"] for d in store.list(kind)] == ["a"]
+    assert store.get(kind, "a")["n"] == 5
+
+    store.seed(kind, [*built_in, ("c", {"id": "c", "n": 1})], 2)  # new version adds what is missing
+    assert [d["id"] for d in store.list(kind)] == ["a", "b", "c"]
+    assert store.get(kind, "a")["n"] == 5  # the edit survives
+
+
+def test_a_returned_document_is_a_copy(docs):
+    store, kind = docs
+    store.create(kind, "a", {"id": "a", "tags": ["x"]})
+    store.get(kind, "a")["tags"].append("y")
+    assert store.get(kind, "a")["tags"] == ["x"]
+
+
+# ─── backend choice ────────────────────────────────────────────────────────
+
+
+def test_without_a_database_the_store_is_memory():
+    assert st.get_store().backend == "memory"
+    assert st.get_store() is st.get_store()
+
+
+def test_an_unreachable_database_falls_back_to_memory_and_is_probed_again(monkeypatch):
+    monkeypatch.setenv("MFG_STORE_DSN", "postgresql://nobody@127.0.0.1:1/none")
+    attempts = []
+
+    class Unreachable:
+        def __init__(self, dsn):
+            attempts.append(dsn)
+            raise OSError("connection refused")
+
+    monkeypatch.setattr(st, "PostgresStore", Unreachable)
+    first = st.get_store()
+    assert first.backend == "memory" and len(attempts) == 1
+    assert st.get_store() is first and len(attempts) == 1  # not on every call
+
+    monkeypatch.setattr(st, "_next_probe", 0.0)  # the probe interval has passed
+    st.get_store()
+    assert len(attempts) == 2
+
+
+def test_once_on_the_database_the_store_never_goes_back_to_memory(monkeypatch):
+    monkeypatch.setenv("MFG_STORE_DSN", "postgresql://example")
+
+    class Connected:
+        backend = "postgres"
+
+        def __init__(self, dsn):
+            self.dsn = dsn
+
+    monkeypatch.setattr(st, "PostgresStore", Connected)
+    first = st.get_store()
+    assert first.backend == "postgres"
+    monkeypatch.setattr(st, "PostgresStore", lambda dsn: (_ for _ in ()).throw(OSError("down")))
+    monkeypatch.setattr(st, "_next_probe", 0.0)
+    assert st.get_store() is first
+
+
+def test_the_dsn_comes_from_the_cluster_secret(monkeypatch):
+    monkeypatch.setattr(st.settings, "aurora_secret_arn", "arn:aws:secretsmanager:x:1:secret:s")
+
+    class Secrets:
+        def get_secret_value(self, SecretId):  # noqa: N803 — boto3's argument name
+            assert SecretId.endswith(":secret:s")
+            return {
+                "SecretString": '{"host": "db.internal", "port": 5432, "username": "u", '
+                '"password": "p w", "dbname": "mfg"}'
+            }
+
+    monkeypatch.setattr(st, "secretsmanager", lambda: Secrets())
+    dsn = st._dsn()
+    assert "host=db.internal" in dsn and "dbname=mfg" in dsn and "sslmode=require" in dsn
+    assert "password='p w'" in dsn  # quoted by make_conninfo, never hand-joined
+
+
+def test_a_statement_that_waits_on_a_lock_fails_instead_of_hanging():
+    """The store has one connection per process. A row another session holds must
+    not park it: the session's lock_timeout turns the wait into `StoreUnavailable`."""
+    if not PG_DSN:
+        pytest.skip("MFG_TEST_PG_DSN not set")
+    import psycopg
+
+    store = st.PostgresStore(PG_DSN)
+    kind = f"t{uuid.uuid4().hex[:8]}"
+    store.create(kind, "a", {"id": "a", "n": 1})
+    try:
+        with psycopg.connect(PG_DSN) as other:  # holds the row until the block ends
+            other.execute(
+                "SELECT body FROM mfg_docs WHERE kind = %s AND id = %s FOR UPDATE", (kind, "a")
+            )
+            # Shorten the wait for the test; production keeps the 5 s default.
+            store._connection().execute("SET lock_timeout = 300")
+            with pytest.raises(st.StoreUnavailable):
+                store.mutate(kind, "a", lambda d: {**d, "n": 2})
+        assert store.get(kind, "a")["n"] == 1  # nothing was written; the session still works
+    finally:
+        store.delete(kind, "a")

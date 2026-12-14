@@ -63,6 +63,9 @@ def _try_register():
         "pdm",
         "objects",
         "ops",
+        "metrics",
+        "cq",
+        "rules",
     ]:
         try:
             mod = __import__(f"api.routers.{module_name}", fromlist=["router"])

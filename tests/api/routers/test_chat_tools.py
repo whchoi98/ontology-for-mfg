@@ -325,3 +325,109 @@ def test_neptune_tool_comment_stripping_preserves_string_literals(mock_nep):
     assert "'http://x/y'" in q
     assert "'it\\'s // x'" in q
     assert "/* c */" not in q and "tail" not in q
+
+
+# ─── entry classes: search can be narrowed to the class a traversal starts from ──
+
+
+@patch("api.routers.chat.get_search")
+def test_search_tool_narrows_to_an_entry_class(mock_search):
+    mock_search.return_value.hybrid_search.return_value = []
+    _tool_search("search_semantic", {"q": "BlueOcean", "label": "Supplier"})
+    assert mock_search.return_value.hybrid_search.call_args.kwargs["labels"] == ["Supplier"]
+
+
+@pytest.mark.parametrize("label", [None, "", "Telemetry", "Component') OR 1=1", ["Supplier"], 7])
+@patch("api.routers.chat.get_search")
+def test_search_tool_drops_a_label_that_is_not_an_entry_class(mock_search, label):
+    mock_search.return_value.hybrid_search.return_value = []
+    _tool_search("search_semantic", {"q": "vibration sensor", "label": label})
+    assert mock_search.return_value.hybrid_search.call_args.kwargs["labels"] is None
+
+
+def test_search_tool_schema_lists_exactly_the_entry_classes():
+    from ontology import registry
+
+    schema = _tool(_build_tools("s1"), "search_semantic")[3]
+    assert schema["properties"]["label"]["enum"] == registry.entry_labels()
+    assert schema["required"] == ["q"]
+
+
+def test_prompt_names_entry_classes_and_puts_the_metric_store_first():
+    from ontology import registry
+
+    prompt = chat._SYSTEM_PROMPT_TEMPLATE.format(persona="buyer")
+    assert prompt.index("metric_search") < prompt.index("neptune_query")
+    entry_line = prompt.split("Entry classes", 1)[1]
+    for label in registry.entry_labels():
+        assert label in entry_line
+    for leaf in ("Telemetry", "MaintenanceEvent", "CarbonScope"):
+        assert leaf in entry_line.split("Reach the other classes", 1)[1]
+
+
+# ─── metric store tools ────────────────────────────────────────────────────
+
+
+def test_the_agent_has_seven_tools():
+    assert [t[0] for t in _build_tools("s1")] == [
+        "search_semantic",
+        "metric_search",
+        "metric_run",
+        "neptune_query",
+        "kb_retrieve",
+        "compliance_check",
+        "memory_save",
+    ]
+
+
+def test_metric_search_tool_returns_contracts_without_the_cypher():
+    fn = _tool(_build_tools("s1"), "metric_search")[2]
+    out = fn("metric_search", {"q": "협력사 납기 준수율"})
+    assert out["metrics"][0]["id"] == "supplier_delivery"
+    assert out["metrics"][0]["params"][0]["name"] == "supplier_id"
+    assert "cypher" not in json.dumps(out)
+
+
+@patch("api.services.cypher_guard.get_neptune")
+def test_metric_run_tool_executes_the_stored_definition(mock_nep):
+    mock_nep.return_value.run_cypher.return_value = [{"components": 12, "otd_avg": 0.93}]
+    fn = _tool(_build_tools("s1"), "metric_run")[2]
+    out = fn("metric_run", {"metric_id": "supplier_delivery", "params": {"supplier_id": "S-1"}})
+    assert out["status"] == "ok" and out["rows"] == [{"components": 12, "otd_avg": 0.93}]
+    sent, params = mock_nep.return_value.run_cypher.call_args.args
+    assert "SUPPLIED_BY" in sent and params == {"supplier_id": "S-1"}
+
+
+@patch("api.services.cypher_guard.get_neptune")
+def test_metric_run_tool_never_runs_cypher_the_model_supplies(mock_nep):
+    fn = _tool(_build_tools("s1"), "metric_run")[2]
+    out = fn(
+        "metric_run",
+        {"metric_id": "supplier_region_mix", "cypher": "MATCH (n) DETACH DELETE n"},
+    )
+    # The extra argument is ignored: the definition that ran is the stored one.
+    sent = mock_nep.return_value.run_cypher.call_args.args[0]
+    assert "DELETE" not in sent and out["metric_id"] == "supplier_region_mix"
+
+
+def test_metric_run_tool_turns_bad_calls_into_results_the_model_can_act_on():
+    fn = _tool(_build_tools("s1"), "metric_run")[2]
+    assert "metric_id is required" in fn("metric_run", {})["error"]
+    assert "metric_search" in fn("metric_run", {"metric_id": "nope"})["hint"]
+    missing = fn("metric_run", {"metric_id": "supplier_delivery"})
+    assert missing["error"] == "invalid parameters" and missing["problems"]
+    with patch("api.services.cypher_guard.get_neptune", side_effect=RuntimeError("no endpoint")):
+        out = fn("metric_run", {"metric_id": "supplier_region_mix", "params": "not-a-dict"})
+    assert out["status"] == "graph_unavailable" and out["rows"] == []
+
+
+def test_metric_tools_survive_a_lost_store():
+    from api.services.store import StoreUnavailable
+
+    tools = _build_tools("s1")
+    with patch("api.services.metrics.get_store", side_effect=StoreUnavailable("down")):
+        assert (
+            "neptune_query" in _tool(tools, "metric_search")[2]("metric_search", {"q": "x"})["hint"]
+        )
+        out = _tool(tools, "metric_run")[2]("metric_run", {"metric_id": "supplier_delivery"})
+    assert out["error"] == "metric store unavailable"
