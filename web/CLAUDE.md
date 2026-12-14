@@ -2,8 +2,8 @@
 
 Next.js 16 App Router frontend (React 19, Turbopack builds, Tailwind CSS 4). Dark-theme
 dashboard for the 12 manufacturing scenarios + 22-class object explorer +
-5-area ops console + code knowledge graph view + global "Manny" floating
-chatbot.
+competency-question / metric-store / rule pages + 5-area ops console + code
+knowledge graph view + global "Manny" floating chatbot.
 
 ## Layout
 
@@ -31,6 +31,9 @@ web/
 │   ├── ops/[area]/            ops console (ingest / guardrail / memory / eval / trace)
 │   ├── codegraph/             graphify code knowledge graph (iframe + fullscreen)
 │   ├── schema/                class relationship graph (SchemaGraph) + class detail panel + class register
+│   ├── cq/                    competency questions — define (question, query, expectation, ontology suggestion) → verify → review, register + coverage
+│   ├── metrics/               metric store — definition editor (params, validate, save / delete) + run panel
+│   ├── rules/                 ontology rules — run, counts, register; each rule as openCypher / SPARQL / SHACL + sample violations
 │   ├── standards/             standards mapping table
 │   └── validation/            spec § 8.4 live validation against /api/ops/ingest
 ├── components/
@@ -47,12 +50,15 @@ web/
 │   ├── DomainGlyph.tsx        A domain's graph mark (shape + colour) as a 12px glyph
 │   ├── MarkdownView.tsx       react-markdown wrapper
 │   ├── AgentSteps.tsx         Live chat turn: progress notes → tool cards → answer (ADR-013)
-│   ├── KpiStrip.tsx           Row of figures (insights, rfm, esg, pdm, lane) — one column per figure
+│   ├── KpiStrip.tsx           Row of figures (insights, rfm, esg, pdm, lane, rules) — one column per figure
+│   ├── StoreNotice.tsx        "Nothing here is kept" notice — renders only for `store: "memory"` (/cq, /metrics)
+│   ├── OntologyCheck.tsx      A saved query's link to the ontology (classes, relationships, names the registry lacks) + ProblemList (a 422's reasons)
 │   ├── SCMMap.tsx             Lane map for /lane
 │   └── GuidedTour.tsx         Optional onboarding tour
 ├── lib/
 │   ├── api-base.ts            apiUrl() — single source of the `/api` prefix
-│   ├── api-client.ts          fetch helpers + SSE streamers (chat, eight_d, sse_stream)
+│   ├── api-client.ts          fetch helpers + SSE streamers (chat, eight_d, sse_stream) + `cqApi` / `metricsApi` / `rulesApi` (throw `ApiError`)
+│   ├── definitions.ts         failureOf() / cypherParams() / fmtCell() / fmtTime() / splitList() — shared by /cq, /metrics, /rules
 │   ├── agent-steps.ts         applyStepEvent() — folds a chat stream into text / tool steps (ADR-013)
 │   ├── chat-history.ts        historyFrom() / isCompleteStop() — client-held chat context (ADR-012)
 │   ├── sse-events.ts          TS mirror of api/schemas/sse.py event union
@@ -82,7 +88,7 @@ web/
   - `flex-1 mx-auto w-full max-w-4xl px-6 py-6` (form-narrow): eight-d,
     insights, rfm, esg, pdm, compliance
   - `flex-1 mx-auto w-full max-w-7xl px-6 py-6` (wide-grid): chat (answer +
-    tool log), search, spec, substitute, price
+    tool log), search, spec, substitute, price, cq, metrics, rules
   - Full-width by design: lane (map), objects/[type] (3-pane), codegraph
     (iframe), ops/[area]
   - Chrome-less by design: `/manny` (renders inside FloatingChat's popup/iframe)
@@ -113,7 +119,8 @@ web/
     only on something live (a stream in progress)
 - **The part tag** — `part-tag` (mono chip with a punched hole) is worn by
   entity ids and standard codes, and by nothing else. It is the one
-  signature detail of this UI
+  signature detail of this UI. A CQ id, a metric id and a rule id name a
+  definition, not an entity: plain mono text or `tag`
 - **One header row** — every page starts with `PageHeader` (or
   `ScenarioHeader`); don't repeat the title as an in-page `<h1>`.
   `LayoutShell` floats the guide button and the persona switch over the
@@ -202,14 +209,31 @@ web/
   the tests pin `stopButton.isConnected === false`).
 - **Forms keep to the API's input bounds** — free-text inputs set
   `maxLength` from `lib/input-limits.ts` (chat / Manny 4,000, search 500,
-  insights 1,000, spec 2,000) and `/spec` does not send an empty
-  requirement; otherwise the API's 422 shows up raw in the page.
+  insights 1,000, spec 2,000; CQ question 500, comment 1,000, status note
+  300; metric name 80, description 500, unit 40; saved Cypher 4,000) and
+  `/spec` does not send an empty requirement; otherwise the API's 422 shows
+  up raw in the page.
   `tests/integration/test_web_input_limits.py` ties the constants to the
   request models.
 - **Form pages guard request order** — compliance, spec, rfm, esg and pdm
   take a token from `useLatestRequest()` and check it before every state
   update after an `await`; an older, slower response must not overwrite a
-  newer one.
+  newer one. `/cq`, `/metrics` and `/rules` keep one token for the list
+  load and one for actions, so an action never strands a load.
+- **Definition pages (`/cq`, `/metrics`, `/rules`)** — call `cqApi` /
+  `metricsApi` / `rulesApi`; a failure is an `ApiError` (`status`,
+  `problems` from a 422's `detail.problems`, `currentVersion` from a 409).
+  Turn it into page state with `failureOf()` and render it with
+  `ProblemList`: the API's own reasons, next to the control that caused
+  them; a 409 offers 「다시 불러오기」. `StoreNotice` says when the API
+  answered from memory (`store: "memory"`) — never hide it. A save sends
+  the `version` it loaded. A query's link to the ontology is the `check`
+  the API returns (`OntologyCheck`), never typed in. States that are not a
+  result stay their own state: a metric run `graph_unavailable`, a CQ run
+  `skipped`, a rule run on the generated dataset (`_synthetic`) — never an
+  empty table, a zero or a pass. A count cut at the cap reads `50+`.
+  Applying a CQ suggestion fills the editor and saves nothing; delete takes
+  a second click (「삭제 확인」)
 - **Sample ids must exist in the graph** — sample chips, placeholders and
   `GuidedTour` use ids from `data/output/*.ndjson` (`AMZN-CMP-<TYPE>-<n>`,
   `AMZN-PLANT-0NN`, `INC-2026-NNNN`) whose data matches the label. An id
@@ -244,7 +268,8 @@ web/
   go in its `isPopup` branch.
 - **Sidebar IA**:
   - 시나리오 (Scenarios) — A–L
-  - 온톨로지 (Ontology) — schema · standards · validation · 코드 지식 그래프
+  - 온톨로지 (Ontology) — schema · 역량 질문 (CQ) · 지표 저장소 · 규칙 검증 ·
+    standards · validation · 코드 지식 그래프
   - 객체 탐색 (Knowledge Graph) — 22 classes, generated from `lib/ontology-meta.ts`
   - 파이프라인 (Ops) — 5 ops areas
 
