@@ -22,7 +22,7 @@ api/
 ├── requirements.txt         Exact pins the image installs (root requirements.txt includes it)
 ├── Dockerfile               linux/arm64 python:3.12-slim (no gcc); runs as uid 10001 `app` (the API writes no files)
 ├── routers/
-│   ├── chat.py              B — AgentRunner SSE + 5 tools + read-only Cypher gateway + history + suggested_followups
+│   ├── chat.py              B — AgentRunner SSE + 7 tools (incl. metric_search / metric_run) + history + suggested_followups
 │   ├── search.py            A — hybrid BM25+KNN (RRF); Cohere reranker only when `settings.rerank_model` is set
 │   ├── insights.py          C — Neptune aggregates + templated summary (JSON, no LLM)
 │   ├── spec_match.py        D — req → candidates + standards subgraph
@@ -36,6 +36,9 @@ api/
 │   ├── pdm.py               L — Telemetry sensors + per-metric threshold alarms (readings simulated, flagged)
 │   ├── objects.py           Knowledge graph object explorer (22 classes, registry-derived synthetic subgraphs)
 │   ├── ops.py               5-area ops console (ingest/guardrail/memory/eval/trace)
+│   ├── cq.py                Competency questions — CRUD, status, comments, verify, coverage, ontology suggestion
+│   ├── metrics.py           Metric store — CRUD, validate, run
+│   ├── rules.py             Ontology rules — list (Cypher / SPARQL / SHACL) and run
 │   └── auth.py              Cognito login (OAuth state) / callback / logout / whoami
 ├── schemas/
 │   ├── __init__.py         Per-router Pydantic response_model union (v0.5.0)
@@ -45,6 +48,12 @@ api/
     ├── guardrails.py        ApplyGuardrail wrapper — check() → GuardrailVerdict (long text checked in chunks)
     ├── followups.py         Haiku 4.5 follow-up question generator (persona KPI tones, 5s budget)
     ├── neptune.py           openCypher client (SigV4, pooled session) + list_prop() / flatten helpers
+    ├── cypher_guard.py      Read-only gateway: deny-list, registry check (analyze), row cap, run_readonly — ADR-002
+    ├── store.py             Document store — Aurora PostgreSQL jsonb table, in-process fallback (ADR-014)
+    ├── cq.py                Competency questions: define → share → verify (ontology stage, data stage), coverage
+    ├── cq_suggest.py        Question → classes / relationships / gaps / draft query (Haiku forced tool call; rule-based fallback)
+    ├── metrics.py           Metric definitions: validate, bind params, search, run
+    ├── rule_check.py        Runs ontology/rules.py on Neptune, or on the generated dataset when it cannot be asked
     ├── search.py            OpenSearch hybrid_search (BM25+KNN+RRF, AWSV4SignerAuth)
     ├── kb.py                Bedrock Knowledge Base retrieve
     ├── eight_d_writer.py    Haiku 4.5 tool-use 8D draft
@@ -90,7 +99,8 @@ api/
   never emit "passed" without a real check. `guardrails.check` screens the
   whole text in 20K-char chunks (200 overlap): blocked on the first blocked
   chunk, `detected` is the union — nothing is truncated. ADR-011
-- **Read-only Cypher gateway** — `_tool_neptune` in `routers/chat.py`
+- **Read-only Cypher gateway** — `services/cypher_guard.py` (used by
+  `_tool_neptune` in `routers/chat.py` and by every saved query)
   applies a regex deny-list (CREATE / DELETE / DETACH DELETE / SET / REMOVE
   / MERGE / DROP / FOREACH / LOAD CSV / CALL db./dbms./apoc.write) to the raw
   text **and** a comment-/backtick-stripped copy, appends or clamps
@@ -98,6 +108,39 @@ api/
   `truncated` marker. `agent._bound_tool_result` backstops every tool at
   40 KB. IAM is the second wall: the task role has only
   `neptune-db:ReadDataViaQuery` + `GetQueryStatus`. ADR-002
+- **Saved queries** (ADR-014) — a competency question, a metric and a rule
+  are each a stored read. `cypher_guard.analyze()` reports what a query
+  names and whether the registry declares it (no graph needed);
+  `run_readonly()` raises `ReadOnlyViolation` before anything is sent,
+  `QueryError` when Neptune refuses the query (HTTP 4xx) and
+  `GraphUnavailable` when it could not be asked. Callers turn the last one
+  into `skipped` / `graph_unavailable` — never into a pass or an empty
+  result. Seed Cypher in `services/metrics.py` and `services/cq.py` is
+  covered by the graph contract test like any other API Cypher
+- **Metric tools** — `metric_search` returns contracts (id, name, unit,
+  params) without the Cypher; `metric_run` executes the stored definition
+  and ignores any Cypher the model passes. Parameters are bound and
+  type-checked against the declaration (`metrics.bind`). A trailing
+  `LIMIT $param` becomes the bound whole number, never above 100
+  (`cypher_guard.cap_rows`); without a value it is the cap
+- **CQ verdicts stay inside the gateway's bounds** — `cq._judge` counts the
+  rows the graph returned (not the ones left after the 32 KB cut), answers
+  `skipped` when a `contains` search misses on a cut result, and
+  `cq.problems` refuses `max_rows` ≥ 100 (100 rows read cannot tell 100 from
+  more)
+- **Document store** — `store.get_store()` is PostgreSQL when
+  `MFG_STORE_DSN` or `AURORA_SECRET_ARN` leads to a reachable database,
+  else memory (probed again every 60 s). Once on PostgreSQL it never falls
+  back: an outage raises `StoreUnavailable` → 503. Routers map
+  `InvalidDefinition` / `InvalidCq` → 422 `{problems}`, `NotFound` → 404,
+  `VersionConflict` → 409 `{current_version}`. One connection behind a
+  lock — these are admin screens and two chat tools, not a hot path
+- **CQ suggestion model call** — `settings.haiku_model` with a forced tool
+  choice, 20 s budget, no sampling parameters. Sonnet 5.5 rejects a forced
+  tool choice, so there is no fallback to the chat model; the fallback is
+  the rule-based route (`source: "rules"`). The question is INPUT-checked
+  by the guardrail before the model sees it (blocked → rules route,
+  `guardrail_blocked: true`; check failure → fail open, logged)
 - **Graph schema comes from `ontology/registry.py`** — the chat system
   prompt embeds `registry.schema_hint()` (labels, rel types and edge
   properties such as `SUPPLIED_BY {unit_price_usd, leadtime, …}`); new Cypher must only use labels /
@@ -169,6 +212,12 @@ api/
   steady generation. Without tool results the same length streams evenly.
   It is upstream of us — not CloudFront / ALB / sse-starlette buffering
   (all measured, ADR-013); the UI covers it with a waiting line
+- **Rules fall back to the generated dataset** — with no graph,
+  `rule_check.run_rules()` evaluates range and cardinality rules in memory
+  (`ontology.rules.violations`, ~2 s to build the dataset once, then
+  cached) and answers `graph: "synthetic"`; hand-written rules have no
+  in-memory evaluator and are `skipped`. The last run is cached per task
+  for 10 minutes — the two tasks can show different "last run" times
 - **Deterministic fallback first** — every scenario must have a synthetic
   fallback that renders without external services (including when
   `NEPTUNE_ENDPOINT` is unset — `NeptuneClient()` raises). Don't add a
@@ -204,4 +253,5 @@ api/
 pytest tests/api/                                    # full
 pytest tests/api/routers/test_eight_d_esg_pdm.py -q  # one router
 pytest tests/integration/test_graph_contract.py -q   # API Cypher ⊆ loader output
+MFG_TEST_PG_DSN=postgresql://… pytest tests/api/services/test_store.py -q   # store on a real PostgreSQL (skipped without it)
 ```

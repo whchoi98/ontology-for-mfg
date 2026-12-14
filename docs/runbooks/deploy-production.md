@@ -34,6 +34,11 @@ changes:
    aws cloudfront wait distribution-deployed --id <DIST_ID>
    ```
 5. **Images** — `scripts/deploy.sh` (Procedure below).
+6. **Search index reload** (only when `data/load_search.py` or the
+   registry's entry classes changed) — after the API image, never before:
+   `docs/runbooks/data-load.md` Step 6. The first release with ADR-014
+   needs it once, for the agent's `search_semantic(label=…)` to find
+   anything but components.
 
 Why the edge goes first: since v0.6.0 `/api/auth/callback` rejects a login
 without a matching OAuth `state` (`400 invalid_oauth_state`). Only the new
@@ -174,6 +179,21 @@ curl -sS -o /dev/null -w "%{http_code} → %{redirect_url}\n" --max-redirs 0 \
 curl -sS -D - -o /dev/null --max-redirs 0 \
   https://mfg-ontology.whchoi.net/api/auth/login | grep -iE "^(location|set-cookie):"
 ```
+
+### Document store (ADR-014)
+
+After the first API image that carries the competency questions and the
+metric store, sign in and open `/metrics` (or `/cq`):
+
+- No "데이터베이스에 연결되지 않아…" notice → the API reached Aurora and
+  created `mfg_docs` (the list endpoints answer `store: "postgres"`).
+- The notice is shown → the task is on its in-process fallback. Look for
+  `document store: database unreachable (<ErrorType>)` in the API log
+  group; the API tries again every 60 s. A persistent `OperationalError`:
+  check the security group rule (API → Aurora 5432) and that
+  `AURORA_SECRET_ARN` is set on the task.
+- `/rules` → 「규칙 실행」 should report `neptune`, not the generated
+  dataset.
 
 ## Rollback
 

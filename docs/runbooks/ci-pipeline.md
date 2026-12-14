@@ -8,13 +8,20 @@ locally and understanding the gates.
 
 | Job | What it does | Local mirror |
 |-----|--------------|--------------|
-| `api` | `pip install -r requirements.txt -r requirements-dev.txt`, `pytest -v`, `pip-audit -r requirements.txt`, `ruff check .`, `black --check .` | `make venv && make test && ruff check . && black --check .` |
+| `api` | `pip install -r requirements.txt -r requirements-dev.txt`, `pytest -v` (with a `postgres:15` service container for the document-store tests), `pip-audit -r requirements.txt`, `ruff check .`, `black --check .` | `make venv && make test && ruff check . && black --check .` |
 | `web` | `npm ci`, `tsc --noEmit`, `npm test` (vitest), `npm audit --omit=dev --audit-level=high`, `next build` | `cd web && npm ci && npm test && npm run build` |
 | `cdk` | `npm ci`, `npm test` (Jest invariants), `npm audit --audit-level=high` | `cd infra-cdk && npm ci && npm test` |
 
 Python 3.12 and Node 24. `requirements.txt` is only
 `-r api/requirements.txt -r loader/requirements.txt` — the exact pins the
 images install — so pytest and `pip-audit` cover what actually ships.
+
+The `api` job starts a `postgres:15` service (same major as the Aurora
+cluster) and passes `MFG_TEST_PG_DSN`; `tests/api/services/test_store.py`
+then runs every store test on PostgreSQL as well as on the in-memory
+fallback. Locally those cases are skipped unless you set the variable, e.g.
+against `docker run -e POSTGRES_PASSWORD=… -e POSTGRES_DB=mfg -p
+127.0.0.1:55432:5432 postgres:15`.
 
 All three run on Ubuntu (x86_64) — even though production runs ARM64,
 CI tests pure-Python and pure-TS code that doesn't depend on the build

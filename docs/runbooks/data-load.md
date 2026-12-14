@@ -114,12 +114,18 @@ reload finishes.
 make load-search   # OPENSEARCH_HOST + AWS_REGION must be set
 ```
 
-Embeds every component (Titan Text Embeddings v2, 1024-d, 8 workers) and
-**recreates** the `mfg-search` index: delete → create (Nori + `knn_vector`
+Embeds one document per node of the 15 entry classes (4,370; Titan Text
+Embeddings v2, 1024-d, 8 workers) and **recreates** the `mfg-search` index: delete → create (Nori + `knn_vector`
 mapping) → `_bulk`. AOSS VECTORSEARCH collections auto-assign `_id`, so
 there are no upserts — recreation is what keeps re-runs free of duplicates.
 The application id is in `_source.id`. Flags: `--no-embed` (BM25-only,
 KNN then returns nothing), `--keep-index` (append; duplicates on re-run).
+
+**Order with a deploy**: roll out the API first, then reload the index.
+Component search and spec-match filter on `label: Component`; an API build
+from before that filter (v0.8.0 and earlier) on the 15-class index returns
+suppliers and plants among components. The reverse order is safe — the old
+index holds only component documents.
 
 ## Verification
 
@@ -128,11 +134,11 @@ KNN then returns nothing), `--keep-index` (append; duplicates on re-run).
 make verify-graph
 # Expected: 22 labels, total 10,844 nodes
 
-# OpenSearch document count — components only
+# OpenSearch document count — 2,958 components + 1,412 nodes of the other entry classes
 curl -ks -H "x-amz-aoss-collection-name: mfg-search" \
   "https://$OPENSEARCH_HOST/mfg-search/_count" \
   --aws-sigv4 "aws:amz:$AWS_REGION:aoss"
-# Expected: { "count": 2958, ... }
+# Expected: { "count": 4370, ... }
 
 # Sanity check via the Web validation report
 # https://mfg-ontology.whchoi.net/validation

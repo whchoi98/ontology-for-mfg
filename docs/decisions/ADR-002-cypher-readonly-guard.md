@@ -1,7 +1,8 @@
 # ADR-002 — Read-only Cypher gateway via deterministic deny-list
 
 - **Status**: Accepted — amended 2026-10-24 (v0.6.0: IAM read-only role,
-  normalised matching, row caps)
+  normalised matching, row caps) and 2026-12-14 (the gateway moved to
+  `api/services/cypher_guard.py`; saved queries go through it too — ADR-014)
 - **Date**: 2026-05-09
 - **Related commit**: `49a7a9c`
 - **Triggered by**: Kiro review-gate (Stop hook) flagging Cypher injection
@@ -98,8 +99,13 @@ Three layers were added on top of the deny-list:
 
 ## References
 
-- Code: `api/routers/chat.py` — `_CYPHER_WRITE_PATTERN`,
-  `_strip_cypher_comments`, `_cap_rows`, `_truncate_rows`, `_tool_neptune`;
+- Code: `api/services/cypher_guard.py` — `WRITE_PATTERN`, `strip_comments`,
+  `blocked_clause`, `cap_rows`, `truncate_rows`, `run_readonly` (the names in
+  the text above are the pre-2026-12 ones, when these lived in
+  `api/routers/chat.py`); `api/routers/chat.py` — `_tool_neptune`, which
+  calls them. Competency questions, metrics and ontology rules run their
+  stored Cypher through `run_readonly` (ADR-014), so a query a user saved
+  meets the same deny-list and caps as one the model wrote;
   `api/services/agent.py` — `MAX_TOOL_RESULT_BYTES` / `_bound_tool_result`;
   `infra-cdk/lib/compute-stack.ts` — API task role Neptune statement
 - Tests: `tests/api/routers/test_chat_tools.py`,

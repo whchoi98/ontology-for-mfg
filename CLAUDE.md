@@ -26,10 +26,11 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 
 | Layer | Tech |
 |-------|------|
-| API | FastAPI 0.168 (Python 3.12) · sse-starlette 3.7 · boto3 1.44 · opensearch-py 2.7 · PyJWT |
+| API | FastAPI 0.168 (Python 3.12) · sse-starlette 3.7 · boto3 1.44 · opensearch-py 2.7 · PyJWT · psycopg 3.3 |
 | Web | Next.js 16 (App Router, standalone, Turbopack) · React 19 · Tailwind CSS 4 (CSS-first `@theme`) · Cytoscape.js · jsPDF + html2canvas |
 | Knowledge graph | Amazon Neptune 1.4.8.1 (openCypher) — VPC-internal, accessed via API only; API role is read-only |
-| Search | Amazon OpenSearch Serverless (VECTORSEARCH collection, k-NN HNSW, Titan v2 1024-d) |
+| Search | Amazon OpenSearch Serverless (VECTORSEARCH collection, k-NN HNSW, Titan v2 1024-d) — one document per node of the 15 entry classes |
+| Document store | Aurora PostgreSQL Serverless v2 (15.8, `mfg` database) — competency questions and metric definitions in one jsonb table (`mfg_docs`); in-process fallback when unreachable — ADR-014 |
 | LLM | Bedrock Converse API — `global.anthropic.claude-sonnet-5-5` (chat agent, effort via `MFG_SONNET_EFFORT`), `global.anthropic.claude-haiku-4-5-20251001-v1:0` (8D writer, follow-ups), `global.anthropic.claude-haiku-5-5` (codegraph community labelling) — all global cross-region inference profiles |
 | Guardrails | Bedrock Guardrails, STANDARD tier (`apac.guardrail.v1:0` profile) — ADR-011 |
 | Auth | Amazon Cognito User Pool (us-east-1, created by EdgeStack) |
@@ -42,20 +43,23 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 ```
 .
 ├── api/                  FastAPI backend (12+ scenario routers + ops console)
-│   ├── routers/          One per scenario + ops + auth + objects
-│   ├── services/         Bedrock agent runner, guardrails, Neptune, search, KB, memory, …
+│   ├── routers/          One per scenario + ops + auth + objects + cq / metrics / rules
+│   ├── services/         Bedrock agent runner, guardrails, Neptune, search, KB, memory, read-only Cypher guard, document store, CQ / metric / rule services, …
 │   ├── config.py         Settings (env-driven, validated at import)
 │   ├── requirements.txt  Exact pins the API image installs
 │   └── main.py           FastAPI app wiring + middleware
 ├── web/                  Next.js 16 App Router (see web/CLAUDE.md)
-│   ├── app/              Routes — 12 scenarios + objects/[type] + ops/[area] + /manny popup chat
+│   ├── app/              Routes — 12 scenarios + objects/[type] + ops/[area] + cq / metrics / rules + /manny popup chat
 │   ├── components/       LayoutShell, Sidebar, PageHeader, CytoscapeView, SchemaGraph, FloatingChat, MarkdownView
 │   ├── lib/              api-base (apiUrl), api-client (SSE), persona-context, ontology-meta, pdf-export, manny-bridge
 │   ├── __tests__/        vitest suites
 │   └── public/logos/     AWS + 3 demo logos for sidebar preset cycler
 ├── ontology/
-│   ├── registry.py       SINGLE SOURCE OF TRUTH — 22 NodeSpec + edge rules (Cypher ↔ TTL names)
+│   ├── registry.py       SINGLE SOURCE OF TRUTH — 22 NodeSpec (Korean name, entry class) + edge rules (Cypher ↔ TTL names)
 │   ├── build_ttl.py      Renders schema.ttl from the registry (generated — don't hand-edit)
+│   ├── cypher_refs.py    Static Cypher reader — labels / rels / direction / params a query names, checked against the registry
+│   ├── rules.py          48 ontology rules declared once, rendered as openCypher, SPARQL and SHACL
+│   ├── build_shacl.py    Renders shapes.ttl from the rules (generated — don't hand-edit)
 │   └── upload.py         schema.ttl → Neptune SPARQL (named-graph replace)
 ├── data/
 │   ├── public/           Real-world standards (JEDEC, IPC, AEC-Q, REACH, …)
@@ -69,7 +73,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 │   └── guardrail_probe.py    False-positive probe for the deployed guardrail
 ├── docs/
 │   ├── architecture.md       System design + diagrams
-│   ├── decisions/ADR-*.md    ADR-001 … ADR-013
+│   ├── decisions/ADR-*.md    ADR-001 … ADR-014
 │   ├── runbooks/*.md         Deploy / data load / auth / model swap / SSE / CI / incidents
 │   └── deploy-logs/          Raw deploy snapshots (use runbooks instead)
 ├── tests/                pytest — services, routers, integration, data generation, ontology
@@ -99,6 +103,7 @@ cd infra-cdk && npm test                   # CDK Jest invariants
 make data
 python -m data.load_graph --dry-run        # offline: node/edge counts per label/rel
 python -m ontology.build_ttl               # regenerate ontology/schema.ttl after registry edits (pytest fails if stale)
+python -m ontology.build_shacl             # regenerate ontology/shapes.ttl after rule or registry edits (pytest fails if stale)
 
 # Data load into AWS — must run from inside the VPC (bastion / ECS task)
 make load                                  # schema + graph (--reset) + search (index recreate)
@@ -165,11 +170,33 @@ for the full deploy procedure with safety checks.
   fails open with a `log` event. After editing topics in `ai-stack.ts`,
   deploy and run `scripts/guardrail_probe.py` (must report 0 benign blocks).
   ADR-011.
-- **Read-only Cypher gateway** — `_tool_neptune` in `api/routers/chat.py`
-  rejects write/destructive Cypher via a regex deny-list (also on a comment- /
+- **Read-only Cypher gateway** — `api/services/cypher_guard.py` rejects
+  write/destructive Cypher via a regex deny-list (also on a comment- /
   backtick-normalised copy), clamps `LIMIT` to 100 and truncates results to
-  100 rows / 32 KB. The API task role only has `neptune-db:ReadDataViaQuery`
-  + `GetQueryStatus`. ADR-002; do not weaken without review.
+  100 rows / 32 KB. The chat tool (`_tool_neptune` in `api/routers/chat.py`)
+  and every saved query — competency questions, metrics, ontology rules —
+  go through it; nothing in the API writes to the graph. The API task role
+  only has `neptune-db:ReadDataViaQuery` + `GetQueryStatus`. ADR-002; do
+  not weaken without review.
+- **CQ, metrics and rules share one core** (ADR-014) — a named,
+  registry-checked, read-only query. A competency question adds an
+  expectation and a review status (`draft → review → approved`), a metric
+  adds declared parameters and a unit, a rule adds SPARQL and SHACL
+  renderings. Their link to the ontology is read out of the query
+  (`ontology/cypher_refs.py`), never kept by hand. Verification without a
+  graph is `skipped` / `graph_unavailable`, never a pass or a zero.
+- **Metric store first** — for a KPI-style question the chat agent calls
+  `metric_search` then `metric_run` (the stored definition, not model-written
+  Cypher) and falls back to `neptune_query` only when no metric fits.
+- **Entry classes** — `NodeSpec(entry=True)` marks the 15 classes a
+  traversal starts from. They are indexed in mfg-search by name
+  (`data/load_search.py`), `search_semantic` takes one as `label`, and the
+  chat prompt names them. Decide `entry` when adding a class; `/search` and
+  `/spec-match` pin `labels=["Component"]`.
+- **Document store** — `api/services/store.py`: one jsonb table on the
+  Aurora cluster, in-process fallback when it cannot be reached. Responses
+  carry `store: "postgres" | "memory"` and the UI says when a change will
+  not be kept. Edits carry a version; a stale one is a 409.
 - **Ontology registry is the contract** — labels, relationship types and
   their direction live in `ontology/registry.py`; the loader, `schema.ttl`,
   the chat system prompt (`registry.schema_hint()`) and the synthetic object
@@ -216,6 +243,14 @@ for the full deploy procedure with safety checks.
 - **`make load-graph` is a full reload** — it runs `--reset` (DETACH DELETE of
   all registry labels) before loading; `load-search` recreates the index
   (AOSS VECTORSEARCH auto-assigns `_id`, upserts by id are impossible).
+- **Deploy the API before reloading the search index** — the index now
+  holds 15 classes; component search filters on `label: Component`. An API
+  build from before that filter, on the new index, mixes suppliers and
+  plants into component results.
+- **Rules that hold on the generated data are tested as such** —
+  `ontology/rules.py` cardinalities marked `violation` must have no
+  exception in the dataset (`tests/ontology/test_rules.py`). A generator
+  change that breaks one fails there, not in the UI.
 - **Next.js standalone + `public/`** — `output: "standalone"` does NOT auto-
   copy `public/`. Dockerfile's `COPY --from=build /app/public ./public` is
   required (commit `812b174`).
@@ -253,7 +288,8 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after the 2026-12 UI pass and the model move: pytest 428; web vitest 135; cdk Jest 53)
+  (after ADR-014: pytest 585 with `MFG_TEST_PG_DSN` set, 577 + 8 skipped
+  without; web vitest 189; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
   suite, no AWS needed
