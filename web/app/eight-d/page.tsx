@@ -35,7 +35,7 @@ const PERSONA_LABEL: Record<Persona, string> = {
 
 // Phase chips are neutral tags; only the run-status dot carries a colour.
 // `label` here is a *fallback* — the SSE phase event always carries the
-// authoritative label (e.g. "Haiku 4.5 8D 작성") so the chip reflects the
+// authoritative label (e.g. "Haiku 5.5 8D 작성") so the chip reflects the
 // model actually executing, not a hardcoded model name.
 const PHASE_META: Record<string, { label: string }> = {
   neptune: { label: "지식 그래프 조회" },
@@ -246,7 +246,7 @@ export default function EightDPage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <ScenarioHeader scenario="J" title="8D / RCA" tech="Cypher 인시던트 + KB 유사 사례 → Haiku 4.5 tool-use 8단계 강제 → SSE 진행 스트림" />
+      <ScenarioHeader scenario="J" title="8D / RCA" tech="Cypher 인시던트 + KB 유사 사례 → Haiku 5.5 tool-use 8단계 강제 → SSE 진행 스트림" />
       <div className="flex-1 mx-auto max-w-4xl w-full px-6 py-6">
         {!streaming && phases.length === 0 && (
           <div className="mb-6">
@@ -319,7 +319,7 @@ export default function EightDPage() {
               {phases.map((p, i) => {
                 const meta = PHASE_META[p.name] ?? { label: p.label };
                 // Server-emitted label wins over the static fallback so the
-                // bedrock chip reflects the actual model (e.g. "Haiku 4.5
+                // bedrock chip reflects the actual model (e.g. "Haiku 5.5
                 // 8D 작성"), not the hardcoded one.
                 const chipLabel = p.label || meta.label;
                 return (

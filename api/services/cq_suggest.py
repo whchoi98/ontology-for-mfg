@@ -31,7 +31,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
 from api.aws_clients import bedrock_runtime
-from api.config import settings
+from api.config import HAIKU_REQUEST_FIELDS, settings
 from api.services import cypher_guard
 from api.services.guardrails import check as check_guardrail
 from ontology import registry
@@ -293,6 +293,7 @@ def _ask_model(question: str, persona: str | None) -> dict[str, Any]:
         messages=[{"role": "user", "content": [{"text": user}]}],
         system=[{"text": _SYSTEM}],
         inferenceConfig={"maxTokens": 1200},
+        additionalModelRequestFields=HAIKU_REQUEST_FIELDS,
         toolConfig={
             "tools": [
                 {

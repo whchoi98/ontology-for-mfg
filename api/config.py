@@ -21,9 +21,9 @@ class Settings(BaseModel):
     # high|xhigh|max) is the knob; `low` keeps chat time-to-first-token down.
     sonnet_model: str = os.environ.get("MFG_SONNET_MODEL_ID", "global.anthropic.claude-sonnet-5-5")
     sonnet_effort: str = os.environ.get("MFG_SONNET_EFFORT", "low")
-    haiku_model: str = os.environ.get(
-        "MFG_HAIKU_MODEL_ID", "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-    )
+    # The Haiku tier: 8D writer, follow-up chips, CQ suggestion. Haiku 5.5 rejects `temperature`
+    # and thinks by default — its callers send `HAIKU_REQUEST_FIELDS` (below) instead.
+    haiku_model: str = os.environ.get("MFG_HAIKU_MODEL_ID", "global.anthropic.claude-haiku-5-5")
     embed_model: str = os.environ.get("MFG_EMBED_MODEL_ID", "amazon.titan-embed-text-v2:0")
     rerank_model: str = os.environ.get(
         "MFG_RERANK_MODEL_ID", ""
@@ -36,3 +36,9 @@ class Settings(BaseModel):
 
 
 settings = Settings()
+
+# `additionalModelRequestFields` of every Haiku-tier call. Each is a short structured output
+# under a time budget, so thinking is off: on Haiku 5.5 it would count toward `maxTokens` and
+# put a reasoning block before the text. Haiku 4.5 accepts the same field (both measured on
+# bedrock-runtime, 2026-12-14), so `MFG_HAIKU_MODEL_ID` can name either generation.
+HAIKU_REQUEST_FIELDS: dict = {"thinking": {"type": "disabled"}}

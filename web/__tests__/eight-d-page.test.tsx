@@ -49,7 +49,7 @@ describe("EightDPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "생성" }));
     expect(runStatus()).toContain("에이전트 진행 중");
 
-    emit({ type: "phase", phase: "bedrock", label: "Haiku 4.5 8D 작성" });
+    emit({ type: "phase", phase: "bedrock", label: "Haiku 5.5 8D 작성" });
     emit({ type: "phase_done", phase: "bedrock", duration_s: 11.8 });
     emit({ type: "result", markdown: "## D1 — 팀 구성\n\n품질팀", sections: [], total_s: 12.3 });
     emit({ type: "stop", reason: "ok" });
@@ -115,12 +115,12 @@ describe("EightDPage stop button", () => {
     fireEvent.click(screen.getByRole("button", { name: "중단" }));
 
     act(() => {
-      cancelled({ type: "phase", phase: "bedrock", label: "Haiku 4.5 8D 작성" });
+      cancelled({ type: "phase", phase: "bedrock", label: "Haiku 5.5 8D 작성" });
       cancelled({ type: "result", markdown: "## D1 — 늦게 도착한 보고서", sections: [], total_s: 9 });
       cancelled({ type: "stop", reason: "aborted" });
     });
     expect(screen.queryByText(/늦게 도착한 보고서/)).toBeNull();
-    expect(screen.queryByText("Haiku 4.5 8D 작성")).toBeNull();
+    expect(screen.queryByText("Haiku 5.5 8D 작성")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(runStatus()).toContain("중단됨");
   });
@@ -136,7 +136,7 @@ describe("EightDPage stop button", () => {
     expect(runStatus()).toContain("에이전트 진행 중 — 0단계");
     expect(screen.queryByText("지식 그래프 조회")).toBeNull();
 
-    emit({ type: "phase", phase: "bedrock", label: "Haiku 4.5 8D 작성" });
+    emit({ type: "phase", phase: "bedrock", label: "Haiku 5.5 8D 작성" });
     emit({ type: "phase_done", phase: "bedrock", duration_s: 2.9 });
     emit({ type: "result", markdown: "## D1 — 팀 구성\n\n두 번째 실행", sections: [], total_s: 3 });
     emit({ type: "stop", reason: "ok" });

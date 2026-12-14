@@ -30,7 +30,7 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
   `neptune_query` (read-only gateway), `kb_retrieve`, `compliance_check`,
   `memory_save`; token-level SSE
   streaming, a stop button, and persona-tuned follow-up question chips
-  after every turn (Haiku 4.5)
+  after every turn (Haiku 5.5)
 - **Competency questions, metric store, rules** — `/cq` keeps the
   questions the ontology must answer as records that are defined, reviewed
   and verified (statically against the ontology, then against the data),
@@ -59,13 +59,41 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
 - **PDF export** on chat / 8D / insights / spec / lane scenarios via a
   shared `web/lib/pdf-export.ts` helper
 
+## Architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-detail-en-dark.png">
+  <img src="docs/images/architecture-detail-en-light.png" alt="Detailed architecture of ontology-for-mfg: a browser request passes CloudFront and Lambda@Edge, the ALB and the api service on ECS Fargate, which calls Bedrock, Aurora PostgreSQL, Neptune and OpenSearch Serverless" width="100%">
+</picture>
+
+Orange arrows are the path every chat turn repeats, in number order. Gray
+arrows are sign-in and data loads. The three panels under the map hold what
+the map cannot show: what answers after a failure, which network path each
+call takes and what it is charged, and what keeps cost and accidents bounded.
+
+- **Where the numbers come from**: latency is the in-VPC measurement of
+  2026-10-26 ([ADR-013](docs/decisions/ADR-013-chat-progress-streaming.md)),
+  the graph size is the load of 2026-10-25, the index size and reload time
+  are from the loader log of 2026-12-14, prices are Seoul Region list
+  prices. No load test was run, so the figure has no throughput number.
+  Every value and its source is listed in
+  [`docs/images/src/sources.md`](docs/images/src/sources.md).
+- **Korean version**: [light](docs/images/architecture-detail-ko-light.png),
+  [dark](docs/images/architecture-detail-ko-dark.png). An SVG of each
+  figure sits next to its PNG in [`docs/images/`](docs/images/).
+- **Rebuilding the figure**: it is drawn by
+  [`docs/images/src/detail_architecture.py`](docs/images/src/detail_architecture.py);
+  the steps are in that file's docstring.
+- **Design notes and the other diagrams**:
+  [`docs/architecture.md`](docs/architecture.md).
+
 ## Tech Stack
 
 | Layer | Tech |
 |-------|------|
 | API | FastAPI 0.168 on Python 3.12 (`pyproject.toml` requires-python>=3.12) · sse-starlette · boto3 · PyJWT |
 | Web | Next.js 16 (App Router, standalone) · React 19 · Tailwind CSS 4 (tokens in `@theme`) · Cytoscape.js · lucide-react · IBM Plex Sans KR / Mono (`next/font`) |
-| LLM | Bedrock Converse — Sonnet 5.5 (chat agent) + Haiku 4.5 (8D, follow-ups) + Haiku 5.5 (codegraph labels), global inference profiles · Bedrock Guardrails |
+| LLM | Bedrock Converse — Sonnet 5.5 (chat agent) + Haiku 5.5 (8D, follow-ups, CQ suggestions, codegraph labels), global inference profiles · Bedrock Guardrails |
 | Graph | Amazon Neptune 1.4.8.1 (openCypher, VPC-internal) |
 | Search | Amazon OpenSearch Serverless (VECTORSEARCH, k-NN HNSW) |
 | Document store | Aurora PostgreSQL Serverless v2 (competency questions, metric definitions) |

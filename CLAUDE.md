@@ -31,7 +31,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 | Knowledge graph | Amazon Neptune 1.4.8.1 (openCypher) — VPC-internal, accessed via API only; API role is read-only |
 | Search | Amazon OpenSearch Serverless (VECTORSEARCH collection, k-NN HNSW, Titan v2 1024-d) — one document per node of the 15 entry classes |
 | Document store | Aurora PostgreSQL Serverless v2 (15.8, `mfg` database) — competency questions and metric definitions in one jsonb table (`mfg_docs`); in-process fallback when unreachable — ADR-014 |
-| LLM | Bedrock Converse API — `global.anthropic.claude-sonnet-5-5` (chat agent, effort via `MFG_SONNET_EFFORT`), `global.anthropic.claude-haiku-4-5-20251001-v1:0` (8D writer, follow-ups), `global.anthropic.claude-haiku-5-5` (codegraph community labelling) — all global cross-region inference profiles |
+| LLM | Bedrock Converse API — `global.anthropic.claude-sonnet-5-5` (chat agent, effort via `MFG_SONNET_EFFORT`), `global.anthropic.claude-haiku-5-5` (8D writer, follow-ups, CQ suggestion — thinking off — and codegraph community labelling) — all global cross-region inference profiles |
 | Guardrails | Bedrock Guardrails, STANDARD tier (`apac.guardrail.v1:0` profile) — ADR-011 |
 | Auth | Amazon Cognito User Pool (us-east-1, created by EdgeStack) |
 | Compute | ECS Fargate (ARM64) · 2 services (api, web) + one-shot loader task |
@@ -138,7 +138,7 @@ for the full deploy procedure with safety checks.
   one `stop`. (`/insights` is a plain JSON POST.) CloudFront origin
   compression is **disabled** for SSE paths (commit `d480108`).
 - **Follow-up suggestions on /chat** — after every assistant turn, the
-  chat router calls `api/services/followups.py` (Haiku 4.5, 300 tokens,
+  chat router calls `api/services/followups.py` (Haiku 5.5, 300 tokens,
   bounded to 5s) to generate 3 short Korean follow-up questions tuned to the
   active persona's KPI tone. Emitted as a `suggested_followups` SSE event
   before `stop`; failures / timeouts degrade to []. Web UI renders clickable
@@ -293,8 +293,8 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after ADR-014: pytest 610 + 9 skipped without `MFG_TEST_PG_DSN`; CI,
-  with its PostgreSQL service and no `make data` output, 615 + 4 skipped;
+  (after ADR-014: pytest 615 + 9 skipped without `MFG_TEST_PG_DSN`; CI,
+  with its PostgreSQL service and no `make data` output, 620 + 4 skipped;
   web vitest 191; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same

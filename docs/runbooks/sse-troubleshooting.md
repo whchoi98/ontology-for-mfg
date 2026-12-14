@@ -167,7 +167,7 @@ aws logs tail /aws/ecs/ontology-mfg-dev-api --follow \
 ```
 Matches both `followups generation failed: …` and `followups generation
 timed out after 5.0s` (v0.6.0 budget — chips are skipped rather than
-delaying `stop`). The Haiku 4.5 follow-up call is throttled-prone (cheap model, busy).
+delaying `stop`). The Haiku-tier follow-up call is throttled-prone (cheap model, busy).
 If you see frequent failures, escalate to a higher inference profile
 or implement a retry. Cost-wise, retrying 300-token calls is fine.
 

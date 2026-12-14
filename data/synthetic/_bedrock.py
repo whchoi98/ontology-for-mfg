@@ -78,6 +78,4 @@ def call_with_tool(
 # Global cross-region inference profiles — the same fallbacks as api/config.py, which reads the
 # same two variables (tests/data/test_bedrock_helper.py compares them).
 DEFAULT_SONNET = os.environ.get("MFG_SONNET_MODEL_ID", "global.anthropic.claude-sonnet-5-5")
-DEFAULT_HAIKU = os.environ.get(
-    "MFG_HAIKU_MODEL_ID", "global.anthropic.claude-haiku-4-5-20251001-v1:0"
-)
+DEFAULT_HAIKU = os.environ.get("MFG_HAIKU_MODEL_ID", "global.anthropic.claude-haiku-5-5")

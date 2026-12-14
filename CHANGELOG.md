@@ -1,5 +1,28 @@
 # CHANGELOG.md
 
+## Unreleased — 2026-12-14 (API Haiku tier on Haiku 5.5)
+
+The API's Haiku tier — 8D writer, follow-up chips, CQ suggestion — moves
+from Haiku 4.5 to `global.anthropic.claude-haiku-5-5`. Not deployed.
+
+- `api/config.py`: the default of `MFG_HAIKU_MODEL_ID`, and
+  `HAIKU_REQUEST_FIELDS` (`thinking: disabled`), which the three callers
+  send. Haiku 4.5 accepts the same request, so the variable alone rolls
+  back.
+- No `temperature` on the follow-up and 8D calls. Haiku 5.5 answers it
+  with a `ValidationException`, which the fallbacks would have hidden (no
+  chips, a template 8D).
+- 8D `maxTokens` 1500 → 3000. Haiku 5.5 spends 1,540–1,980 tokens on the
+  eight sections and was cut off at 1500 in 2 of 3 runs, leaving D7 / D8
+  empty. A report cut off at `maxTokens` is now an error, so the page
+  shows the labelled fallback instead of empty sections.
+- Follow-ups read the first text block (a model that thinks answers with a
+  reasoning block first) and keep a question that starts with a number:
+  "1차 협력사 …" used to lose its "1".
+- Measured on bedrock-runtime, 2026-12-14: follow-ups ~1.1 s (5 s budget),
+  8D 9.0–10.4 s with 8 of 8 sections (25 s budget), CQ suggestion ~2.3 s
+  (20 s budget).
+
 ## Unreleased — 2026-12-14 (competency questions · metric store · rules · entry classes)
 
 Five questions a customer asked about running an ontology, answered in the

@@ -83,3 +83,4 @@ def test_default_models_are_the_ones_the_api_runs_on():
     """Both read MFG_SONNET_MODEL_ID / MFG_HAIKU_MODEL_ID; the fallbacks drifted apart once."""
     assert _bedrock.DEFAULT_SONNET == settings.sonnet_model
     assert _bedrock.DEFAULT_HAIKU == settings.haiku_model
+    assert _bedrock.DEFAULT_HAIKU == "global.anthropic.claude-haiku-5-5"
