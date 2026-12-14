@@ -23,7 +23,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from api.services import cypher_guard
-from api.services.store import AlreadyExists, Doc, NotFound, get_store
+from api.services.store import AlreadyExists, Doc, Forbidden, NotFound, get_store
 from ontology import registry
 
 KIND = "metric"
@@ -364,12 +364,22 @@ def create_metric(definition: MetricCreate, actor: str) -> Doc:
         raise InvalidDefinition([f"이미 있는 id입니다: {definition.id}"]) from None
 
 
+def _owned_by_someone_else(doc: Doc, actor: str) -> bool:
+    """A definition a user created is theirs to change. The seeded ones are shared:
+    anyone signed in may edit them (every edit is versioned and attributed) — there
+    is no admin role in this API to reserve that for (ADR-014)."""
+    owner = doc.get("owner")
+    return not doc.get("builtin") and bool(owner) and owner != actor
+
+
 def update_metric(metric_id: str, definition: MetricUpdate, actor: str) -> Doc:
     issues = problems(definition)
     if issues:
         raise InvalidDefinition(issues)
 
     def apply(current: Doc) -> Doc:
+        if _owned_by_someone_else(current, actor):
+            raise Forbidden("다른 사용자가 만든 지표는 만든 사람만 수정할 수 있습니다.")
         if int(current.get("version", 1)) != definition.version:
             raise VersionConflict(int(current.get("version", 1)))
         fields = definition.model_dump(exclude={"version"})
@@ -384,7 +394,16 @@ def update_metric(metric_id: str, definition: MetricUpdate, actor: str) -> Doc:
     return _public(_store().mutate(KIND, metric_id, apply))
 
 
-def delete_metric(metric_id: str) -> bool:
+def delete_metric(metric_id: str, actor: str) -> bool:
+    """Delete a metric its owner created. A seeded metric is never deleted: the seed
+    is written once, so it would be gone for every user and not come back."""
+    doc = _store().get(KIND, metric_id)
+    if doc is None:
+        return False
+    if doc.get("builtin"):
+        raise Forbidden("기본 제공 지표는 삭제할 수 없습니다.")
+    if _owned_by_someone_else(doc, actor):
+        raise Forbidden("다른 사용자가 만든 지표는 만든 사람만 삭제할 수 있습니다.")
     return _store().delete(KIND, metric_id)
 
 

@@ -288,8 +288,8 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after ADR-014: pytest 585 with `MFG_TEST_PG_DSN` set, 577 + 8 skipped
-  without; web vitest 189; cdk Jest 53)
+  (after ADR-014: pytest 591 with `MFG_TEST_PG_DSN` set, 583 + 8 skipped
+  without; web vitest 191; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
   suite, no AWS needed

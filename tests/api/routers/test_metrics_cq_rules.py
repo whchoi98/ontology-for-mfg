@@ -22,6 +22,7 @@ METRIC = {
     "cypher": "MATCH (i:QualityIncident)-[:AT_PLANT]->(p:Plant {id: $plant_id}) RETURN count(i) AS n",
     "params": [{"name": "plant_id", "type": "string"}],
 }
+METRIC_BODY = {k: v for k, v in METRIC.items() if k != "id"}
 QUESTION = {
     "question": "이 공장에서 발생한 품질 인시던트는 무엇인가?",
     "persona": "quality",
@@ -195,3 +196,35 @@ def test_rules_list_and_run():
     assert ran["total"] == 48 and ran["fail"] == 0 and ran["warn"] == 1
     assert client.get("/api/rules").json()["last_run"]["total"] == 48
     rule_check._cache.update(at=0.0, result=None)
+
+
+# ─── who may change a definition ───────────────────────────────────────────
+
+
+def test_a_seeded_definition_cannot_be_deleted():
+    metric = client.delete("/api/metrics/supplier_delivery")
+    assert metric.status_code == 403 and "기본 제공" in metric.json()["detail"]["message"]
+    assert client.get("/api/metrics/supplier_delivery").status_code == 200
+
+    question = client.delete("/api/cq/CQ-0001")
+    assert question.status_code == 403 and "기본 제공" in question.json()["detail"]["message"]
+    assert client.get("/api/cq/CQ-0001").status_code == 200
+
+
+def test_someone_elses_definition_is_a_403_not_an_overwrite():
+    from api.services import cq as cq_svc
+    from api.services import metrics as metric_svc
+
+    metric_svc.create_metric(metric_svc.MetricCreate(id="theirs_metric", **METRIC_BODY), "amy")
+    saved = client.put("/api/metrics/theirs_metric", json={**METRIC_BODY, "version": 1})
+    assert saved.status_code == 403 and "만든 사람" in saved.json()["detail"]["message"]
+    assert client.delete("/api/metrics/theirs_metric").status_code == 403
+    assert client.get("/api/metrics/theirs_metric").json()["version"] == 1
+
+    cq_id = cq_svc.create_cq(cq_svc.CqInput(**QUESTION), "amy")["id"]
+    assert client.put(f"/api/cq/{cq_id}", json={**QUESTION, "version": 1}).status_code == 403
+    assert client.delete(f"/api/cq/{cq_id}").status_code == 403
+    # Review stays open to everyone signed in.
+    assert (
+        client.post(f"/api/cq/{cq_id}/comments", json={"text": "확인했습니다"}).status_code == 200
+    )

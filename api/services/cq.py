@@ -29,7 +29,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from api.services import cypher_guard
-from api.services.store import AlreadyExists, Doc, NotFound, get_store
+from api.services.store import AlreadyExists, Doc, Forbidden, NotFound, get_store
 from ontology import registry
 
 KIND = "cq"
@@ -329,12 +329,23 @@ def create_cq(definition: CqInput, actor: str) -> Doc:
     raise RuntimeError("could not allocate a CQ id")
 
 
+def _written_by_someone_else(doc: Doc, actor: str) -> bool:
+    """The definition of a CQ a user wrote is theirs to change; reviewing it
+    (comments, status, verification) is open to everyone signed in. The seeded CQs
+    are shared and anyone may edit them — an edit to an approved one sends it back
+    to review. There is no reviewer or admin role in this API (ADR-014)."""
+    author = doc.get("author")
+    return not doc.get("builtin") and bool(author) and author != actor
+
+
 def update_cq(cq_id: str, definition: CqUpdate, actor: str) -> Doc:
     issues = problems(definition)
     if issues:
         raise InvalidCq(issues)
 
     def apply(current: Doc) -> Doc:
+        if _written_by_someone_else(current, actor):
+            raise Forbidden("다른 사용자가 만든 CQ의 정의는 만든 사람만 수정할 수 있습니다.")
         if int(current.get("version", 1)) != definition.version:
             raise VersionConflict(int(current.get("version", 1)))
         fields = definition.model_dump(exclude={"version"})
@@ -359,7 +370,16 @@ def update_cq(cq_id: str, definition: CqUpdate, actor: str) -> Doc:
     return _public(_store().mutate(KIND, cq_id, apply))
 
 
-def delete_cq(cq_id: str) -> bool:
+def delete_cq(cq_id: str, actor: str) -> bool:
+    """Delete a CQ its author wrote. A seeded CQ is never deleted (the seed is
+    written once and would not come back); retire it instead."""
+    doc = _store().get(KIND, cq_id)
+    if doc is None:
+        return False
+    if doc.get("builtin"):
+        raise Forbidden("기본 제공 CQ는 삭제할 수 없습니다. 폐기 상태로 바꾸세요.")
+    if _written_by_someone_else(doc, actor):
+        raise Forbidden("다른 사용자가 만든 CQ는 만든 사람만 삭제할 수 있습니다.")
     return _store().delete(KIND, cq_id)
 
 

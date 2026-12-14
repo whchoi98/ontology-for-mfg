@@ -217,8 +217,17 @@ describe("/metrics", () => {
     expect(screen.getByText("top_suppliers · v1")).toBeTruthy();
   });
 
-  it("deletes only after a second, explicit confirmation", async () => {
+  it("offers no delete on a seeded metric", async () => {
     h.metricsApi.list.mockResolvedValue(list());
+    render(<MetricsPage />);
+    expect(await screen.findByText("기본 제공 지표는 삭제할 수 없습니다", {}, WAIT)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "삭제" })).toBeNull();
+  });
+
+  it("deletes only after a second, explicit confirmation", async () => {
+    // Only a metric a user created can be deleted.
+    const mine = { ...SEVERITY, owner: "me@example.com", builtin: false };
+    h.metricsApi.list.mockResolvedValue({ ...list(), metrics: [mine, DELIVERY] });
     h.metricsApi.remove.mockResolvedValue({ deleted: true });
     render(<MetricsPage />);
     fireEvent.click(await screen.findByRole("button", { name: "삭제" }, WAIT));

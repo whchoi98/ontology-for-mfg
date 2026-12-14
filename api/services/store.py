@@ -48,6 +48,15 @@ class NotFound(KeyError):
     pass
 
 
+class Forbidden(PermissionError):
+    """The caller may not change this document. Who may is the services' rule
+    (`metrics`, `cq`); `reason` is the sentence shown to the caller."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
 class AlreadyExists(ValueError):
     pass
 

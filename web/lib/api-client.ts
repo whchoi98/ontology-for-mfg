@@ -57,6 +57,7 @@ export class ApiError extends Error {
 }
 
 const STATUS_MESSAGE: Record<number, string> = {
+  403: "이 정의를 바꿀 권한이 없습니다",
   404: "대상을 찾을 수 없습니다",
   409: "다른 사람이 먼저 저장했습니다",
   422: "입력을 확인하세요",

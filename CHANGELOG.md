@@ -35,6 +35,14 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   exercise. The 8 seeded questions cover 15 / 22 classes and 15 / 27
   relationships.
 
+### Who may change a definition
+- No role model exists in this API, so the rule is ownership: a metric or
+  CQ a user created is updated and deleted only by that user (403 for
+  anyone else); a seeded one is never deleted (the seed is written once
+  and would not come back) but may be edited by anyone signed in, with
+  the edit versioned and attributed. Reviewing a CQ stays open to
+  everyone. Found by the automated security review of the first push.
+
 ### Metric store (`/metrics`, `/api/metrics`)
 - A metric is a stored definition, not a stored value: Cypher, declared
   typed parameters, a unit. Create, edit, delete, validate, run; 8 seeded.
@@ -110,8 +118,8 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   the Aurora connection with the task role, search quality on the reloaded
   index, Ontop accepting the generated SPARQL.
 
-Tests: pytest 585 with PostgreSQL (577 + 8 skipped without; +157 since the
-entry below); web vitest 189 (+54); cdk Jest 53.
+Tests: pytest 591 with PostgreSQL (583 + 8 skipped without; +163 since the
+entry below); web vitest 191 (+56); cdk Jest 53.
 
 ## Unreleased — 2026-12-13 (global inference profiles)
 

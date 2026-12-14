@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from api.services import cq
-from api.services.store import NotFound
+from api.services.store import Forbidden, NotFound
 
 QUESTION = {
     "question": "이 공장에서 발생한 품질 인시던트는 무엇인가?",
@@ -130,7 +130,7 @@ def test_editing_an_approved_question_sends_it_back_to_review():
     assert changed["status"] == "review" and changed["comments"][-1]["kind"] == "status"
 
     with pytest.raises(cq.VersionConflict):
-        cq.update_cq(cq_id, cq.CqUpdate(**QUESTION, version=1), "cy")
+        cq.update_cq(cq_id, cq.CqUpdate(**QUESTION, version=1), "amy")
 
 
 def test_comments_are_kept_in_order():
@@ -251,8 +251,38 @@ def test_coverage_links_questions_to_classes_relationships_and_gaps():
     assert "Warehouse" in {g["name"] for g in cq.coverage()["gaps"]}
 
 
-def test_delete_removes_a_question():
-    assert cq.delete_cq("CQ-0008") is True
-    assert cq.delete_cq("CQ-0008") is False
+def test_delete_removes_a_question_its_author_wrote():
+    cq_id = cq.create_cq(cq.CqInput(**QUESTION), "amy")["id"]
+    assert cq.delete_cq(cq_id, "amy") is True
+    assert cq.delete_cq(cq_id, "amy") is False
     with pytest.raises(NotFound):
-        cq.get_cq("CQ-0008")
+        cq.get_cq(cq_id)
+
+
+def test_the_definition_belongs_to_its_author_and_review_to_everyone():
+    cq_id = cq.create_cq(cq.CqInput(**QUESTION), "amy")["id"]
+    with pytest.raises(Forbidden):
+        cq.update_cq(cq_id, cq.CqUpdate(**QUESTION, gaps=["교대조"], version=1), "bo")
+    with pytest.raises(Forbidden):
+        cq.delete_cq(cq_id, "bo")
+    assert cq.get_cq(cq_id)["version"] == 1  # nothing was written
+    # Reviewing is not editing: anyone signed in may comment, move the status, verify.
+    cq.add_comment(cq_id, "기대 조건을 확인해 주세요.", "bo")
+    assert cq.set_status(cq_id, "review", "bo")["status"] == "review"
+    with _no_graph():
+        assert cq.run_cq(cq_id, "bo")["last_run"]["by"] == "bo"
+
+
+def test_a_seeded_question_is_shared_and_never_deleted():
+    # The seed is written once: a deleted one would be gone for everyone.
+    with pytest.raises(Forbidden):
+        cq.delete_cq("CQ-0008", "amy")
+    assert cq.get_cq("CQ-0008")["builtin"]
+    # … but anyone may complete it, which is what a requirement waits for.
+    seeded = cq.get_cq("CQ-0008")
+    edited = cq.update_cq(
+        "CQ-0008",
+        cq.CqUpdate(question=seeded["question"], gaps=["재고"], version=seeded["version"]),
+        "bo",
+    )
+    assert edited["gaps"] == ["재고"] and edited["updated_by"] == "bo"

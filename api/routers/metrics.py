@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from api.schemas import MetricDoc, MetricListResponse, MetricRunResponse, MetricValidation
 from api.services import cypher_guard
 from api.services import metrics as svc
-from api.services.store import NotFound, StoreUnavailable
+from api.services.store import Forbidden, NotFound, StoreUnavailable
 
 router = APIRouter(tags=["metrics"])
 log = logging.getLogger("mfg.metrics")
@@ -49,6 +49,8 @@ def _call(fn: Callable[..., Any], *args: Any) -> Any:
                 "current_version": e.current,
             },
         ) from None
+    except Forbidden as e:
+        raise HTTPException(403, {"message": e.reason}) from None
     except StoreUnavailable:
         log.exception("metric store unavailable")
         raise HTTPException(503, {"message": "저장소에 연결할 수 없습니다."}) from None
@@ -85,8 +87,8 @@ def update_metric(
 
 
 @router.delete("/metrics/{metric_id}")
-def delete_metric(metric_id: str = _ID) -> dict[str, bool]:
-    if not _call(svc.delete_metric, metric_id):
+def delete_metric(request: Request, metric_id: str = _ID) -> dict[str, bool]:
+    if not _call(svc.delete_metric, metric_id, _actor(request)):
         raise HTTPException(404, {"message": "없는 지표입니다."})
     return {"deleted": True}
 

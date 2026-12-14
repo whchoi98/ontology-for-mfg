@@ -233,7 +233,9 @@ web/
   `skipped`, a rule run on the generated dataset (`_synthetic`) — never an
   empty table, a zero or a pass. A count cut at the cap reads `50+`.
   Applying a CQ suggestion fills the editor and saves nothing; delete takes
-  a second click (「삭제 확인」)
+  a second click (「삭제 확인」) and is not offered on a seeded definition
+  (`builtin`) — the API refuses it. Someone else's definition answers 403
+  with the reason, shown like any other failure
 - **Sample ids must exist in the graph** — sample chips, placeholders and
   `GuidedTour` use ids from `data/output/*.ndjson` (`AMZN-CMP-<TYPE>-<n>`,
   `AMZN-PLANT-0NN`, `INC-2026-NNNN`) whose data matches the label. An id

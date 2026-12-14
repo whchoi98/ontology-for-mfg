@@ -198,8 +198,19 @@ never presents such a write as saved. The database is probed again every
   `lock_timeout`): a held lock or a sick database becomes a 503 on these
   routes, and never touches the 12 scenarios.
 - `/api/cq`, `/api/metrics` and `/api/rules` are open to every signed-in
-  user, like the rest of the API. There is no reviewer role: "approved"
-  records who approved, it does not restrict who may.
+  user, like the rest of the API. There is no reviewer or admin role:
+  "approved" records who approved, it does not restrict who may. What the
+  API does enforce without a role model:
+  - a definition a user created (metric, CQ) is changed and deleted only
+    by that user — anyone else gets a 403; reviewing a CQ (comments,
+    status, verification) stays open to everyone;
+  - a seeded definition is never deleted (the seed is written once, so it
+    would be gone for every user and not come back) — a seeded CQ is
+    retired instead.
+  What remains open: anyone signed in may **edit** a seeded metric or CQ.
+  The edit is versioned and attributed, and the chat agent runs the edited
+  metric. Reserving that for a role belongs with the admin gate for
+  `/api/ops/*`, which this API does not have yet.
 - Rule runs are not stored; the last run is cached per task for 10 minutes.
 - Entry classes are a registry decision. A new class has to be marked (or
   not) when it is added.
@@ -208,9 +219,9 @@ never presents such a write as saved. The database is probed again every
 
 Measured on 2026-12-14:
 
-- `pytest`: 585 passed with a PostgreSQL 15 container (`MFG_TEST_PG_DSN`;
-  CI runs it on a service container), 577 + 8 skipped without one. Web:
-  `tsc`, vitest 189, eslint (0 errors), `next build`.
+- `pytest`: 591 with a PostgreSQL 15 container (`MFG_TEST_PG_DSN`; CI
+  runs it on a service container), 583 + 8 skipped without one. Web:
+  `tsc`, vitest 191, eslint (0 errors), `next build`.
 - The API on PostgreSQL 15: seeding from six threads at once, eight
   concurrent CQ creations (ids sequential, no duplicate), a stale save
   answered 409, a definition saved through one store object visible

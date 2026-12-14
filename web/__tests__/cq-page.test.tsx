@@ -418,8 +418,17 @@ describe("/cq — share and verify", () => {
     expect((within(share).getByLabelText("의견") as HTMLTextAreaElement).value).toBe("");
   });
 
-  it("deletes only after a second, explicit confirmation", async () => {
+  it("offers no delete on a seeded question", async () => {
     h.cqApi.list.mockResolvedValue(list());
+    render(<CqPage />);
+    expect(await screen.findByText("기본 제공 질문은 삭제하지 않고 폐기합니다", {}, WAIT)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "삭제" })).toBeNull();
+  });
+
+  it("deletes only after a second, explicit confirmation", async () => {
+    // Only a question a user wrote can be deleted.
+    const mine = { ...APPROVED, author: "me@example.com", builtin: false };
+    h.cqApi.list.mockResolvedValue(list("postgres", [mine, REVIEW, DRAFT]));
     h.cqApi.remove.mockResolvedValue({ deleted: true });
     render(<CqPage />);
     fireEvent.click(await screen.findByRole("button", { name: "삭제" }, WAIT));

@@ -566,13 +566,17 @@ export default function MetricsPage() {
                     {busy === "save" ? "저장 중" : "저장"}
                   </button>
                   <div className="flex-1" />
-                  {current && !confirmDelete && (
+                  {/* A seeded metric is written once and shared: the API refuses to delete it. */}
+                  {current?.builtin && (
+                    <span className="text-xs text-ink-500">기본 제공 지표는 삭제할 수 없습니다</span>
+                  )}
+                  {current && !current.builtin && !confirmDelete && (
                     <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>
                       <Trash2 strokeWidth={1.5} />
                       삭제
                     </button>
                   )}
-                  {current && confirmDelete && (
+                  {current && !current.builtin && confirmDelete && (
                     <>
                       <span className="text-xs text-ink-400">이 정의를 삭제합니다. 되돌릴 수 없습니다</span>
                       <button type="button" className="btn btn-danger" disabled={busy !== null} onClick={remove}>

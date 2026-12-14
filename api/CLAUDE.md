@@ -133,8 +133,17 @@ api/
   else memory (probed again every 60 s). Once on PostgreSQL it never falls
   back: an outage raises `StoreUnavailable` → 503. Routers map
   `InvalidDefinition` / `InvalidCq` → 422 `{problems}`, `NotFound` → 404,
-  `VersionConflict` → 409 `{current_version}`. One connection behind a
-  lock — these are admin screens and two chat tools, not a hot path
+  `VersionConflict` → 409 `{current_version}`, `Forbidden` → 403
+  `{message}`. One connection behind a lock — these are admin screens and
+  two chat tools, not a hot path
+- **Who may change a definition** — there is no role model, so the rule is
+  ownership: a metric / CQ a user created is updated and deleted only by
+  that user (`owner` / `author` vs `request.state.user_email`), a seeded
+  one (`builtin`) is never deleted but may be edited by anyone signed in
+  (versioned, attributed). Reviewing a CQ — comments, status, verification
+  — is open to everyone. The update check runs inside the store's
+  `mutate` callback, so it and the write are one step; delete reads,
+  checks, then deletes
 - **CQ suggestion model call** — `settings.haiku_model` with a forced tool
   choice, 20 s budget, no sampling parameters. Sonnet 5.5 rejects a forced
   tool choice, so there is no fallback to the chat model; the fallback is

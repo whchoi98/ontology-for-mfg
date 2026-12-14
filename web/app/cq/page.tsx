@@ -730,13 +730,17 @@ export default function CqPage() {
                       <span className="text-xs text-warn">승인된 질문의 내용을 바꾸면 검토 중으로 돌아갑니다</span>
                     )}
                     <div className="flex-1" />
-                    {current && !confirmDelete && (
+                    {/* A seeded CQ is written once and shared: the API refuses to delete it. */}
+                    {current?.builtin && (
+                      <span className="text-xs text-ink-500">기본 제공 질문은 삭제하지 않고 폐기합니다</span>
+                    )}
+                    {current && !current.builtin && !confirmDelete && (
                       <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>
                         <Trash2 strokeWidth={1.5} />
                         삭제
                       </button>
                     )}
-                    {current && confirmDelete && (
+                    {current && !current.builtin && confirmDelete && (
                       <>
                         <span className="text-xs text-ink-400">{current.id}을 삭제합니다. 되돌릴 수 없습니다</span>
                         <button type="button" className="btn btn-danger" disabled={busy !== null} onClick={remove}>

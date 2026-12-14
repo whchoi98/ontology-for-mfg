@@ -9,7 +9,7 @@ import pytest
 
 from api.services import cypher_guard
 from api.services import metrics as m
-from api.services.store import NotFound
+from api.services.store import Forbidden, NotFound
 
 GOOD = {
     "name": "공장별 인시던트 수",
@@ -77,19 +77,47 @@ def test_create_update_delete_and_version_conflict():
     assert m.get_metric("plant_incidents")["name"] == GOOD["name"]
 
     updated = m.update_metric(
-        "plant_incidents", m.MetricUpdate(**{**GOOD, "unit": "건수"}, version=1), "bo"
+        "plant_incidents", m.MetricUpdate(**{**GOOD, "unit": "건수"}, version=1), "amy"
     )
-    assert updated["version"] == 2 and updated["unit"] == "건수" and updated["updated_by"] == "bo"
+    assert updated["version"] == 2 and updated["unit"] == "건수" and updated["updated_by"] == "amy"
 
     # An edit that started from version 1 lost the race: nothing is overwritten.
     with pytest.raises(m.VersionConflict) as e:
-        m.update_metric("plant_incidents", m.MetricUpdate(**GOOD, version=1), "cy")
+        m.update_metric("plant_incidents", m.MetricUpdate(**GOOD, version=1), "amy")
     assert e.value.current == 2
     assert m.get_metric("plant_incidents")["unit"] == "건수"
 
-    assert m.delete_metric("plant_incidents") is True
+    assert m.delete_metric("plant_incidents", "amy") is True
+    assert m.delete_metric("plant_incidents", "amy") is False
     with pytest.raises(NotFound):
         m.get_metric("plant_incidents")
+
+
+def test_a_metric_a_user_created_is_theirs_to_change():
+    _create()  # owner: amy
+    with pytest.raises(Forbidden):
+        m.update_metric("plant_incidents", m.MetricUpdate(**{**GOOD, "unit": "x"}, version=1), "bo")
+    with pytest.raises(Forbidden):
+        m.delete_metric("plant_incidents", "bo")
+    kept = m.get_metric("plant_incidents")
+    assert kept["version"] == 1 and kept["unit"] == GOOD["unit"]
+
+
+def test_a_seeded_metric_is_shared_and_never_deleted():
+    # The seed is written once: a deleted one would be gone for every user, and
+    # the chat agent would lose the definition.
+    with pytest.raises(Forbidden):
+        m.delete_metric("supplier_delivery", "amy")
+    seeded = m.get_metric("supplier_delivery")
+    assert seeded["builtin"]
+    # Anyone signed in may edit a seed; the edit is versioned and attributed.
+    fields = {k: seeded[k] for k in m.MetricInput.model_fields}
+    edited = m.update_metric(
+        "supplier_delivery",
+        m.MetricUpdate(**{**fields, "unit": "비율"}, version=seeded["version"]),
+        "bo",
+    )
+    assert edited["version"] == seeded["version"] + 1 and edited["updated_by"] == "bo"
 
 
 def test_a_duplicate_id_and_an_invalid_definition_are_both_refused():
