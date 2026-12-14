@@ -119,7 +119,9 @@ Embeddings v2, 1024-d, 8 workers) and **recreates** the `mfg-search` index: dele
 mapping) → `_bulk`. AOSS VECTORSEARCH collections auto-assign `_id`, so
 there are no upserts — recreation is what keeps re-runs free of duplicates.
 The application id is in `_source.id`. Flags: `--no-embed` (BM25-only,
-KNN then returns nothing), `--keep-index` (append; duplicates on re-run).
+KNN then returns nothing), `--keep-index` (append; duplicates on re-run),
+`--labels Component,…` or `MFG_SEARCH_LABELS` (only those entry classes; a
+name that is not one stops the load before the index is touched).
 
 ### Loader task — the same steps from inside the VPC
 
@@ -141,6 +143,13 @@ NET=$(aws ecs describe-services --cluster ontology-mfg-dev-cluster --services on
 aws ecs run-task --cluster ontology-mfg-dev-cluster --task-definition ontology-mfg-dev-loader \
   --launch-type FARGATE --network-configuration "$NET" \
   --overrides '{"containerOverrides":[{"name":"loader","command":["search"]}]}'
+
+# Components only — the index an API build from before the entry classes expects
+# (before rolling the API back past them; see deploy-production.md → Rollback)
+aws ecs run-task --cluster ontology-mfg-dev-cluster --task-definition ontology-mfg-dev-loader \
+  --launch-type FARGATE --network-configuration "$NET" \
+  --overrides '{"containerOverrides":[{"name":"loader","command":["search"],
+    "environment":[{"name":"MFG_SEARCH_LABELS","value":"Component"}]}]}'
 ```
 
 The image's ENTRYPOINT is `loader/run.sh`, so the command override is its

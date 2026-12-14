@@ -91,6 +91,21 @@ def _on_graph(rule: rl.Rule) -> dict[str, Any]:
     return _outcome(rule, result["results"], result["latency_ms"])
 
 
+def _on_graph_after_probe(rule: rl.Rule) -> dict[str, Any]:
+    """The probe showed the graph answers. A later rule it does not answer (a
+    timeout, a 5xx) is that rule's error — it must not discard the others'
+    results and swap the whole run for the generated dataset."""
+    try:
+        return _on_graph(rule)
+    except cypher_guard.GraphUnavailable as e:
+        return {
+            "rule_id": rule.id,
+            "status": "error",
+            "violations": 0,
+            "detail": f"그래프가 이 규칙의 질의에 응답하지 못했습니다 ({e})."[:300],
+        }
+
+
 def _on_dataset(rule: rl.Rule) -> dict[str, Any]:
     rows = rl.violations(rule, _synthetic_graph())
     if rows is None:
@@ -125,12 +140,13 @@ def run_rules() -> dict[str, Any]:
         try:
             # One probe decides where the rules run; the rest go in parallel.
             first = _on_graph(all_rules[0])
-            with ThreadPoolExecutor(max_workers=6) as pool:
-                rest = list(pool.map(_on_graph, all_rules[1:]))
-            result = _summarise([first, *rest], "neptune")
         except cypher_guard.GraphUnavailable as e:
             log.info("rules: graph unavailable (%s) — evaluating on the synthetic dataset", e)
             result = _summarise([_on_dataset(r) for r in all_rules], "synthetic")
+        else:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                rest = list(pool.map(_on_graph_after_probe, all_rules[1:]))
+            result = _summarise([first, *rest], "neptune")
         _cache["at"] = time.time()
         _cache["result"] = result
         return result

@@ -66,6 +66,18 @@ class AlreadyExists(ValueError):
     pass
 
 
+def _storable(value: Any) -> Any:
+    """`value` without U+0000. jsonb cannot hold it — PostgreSQL refuses the whole
+    document — so both backends drop it and store the same thing."""
+    if isinstance(value, str):
+        return value.replace("\x00", "") if "\x00" in value else value
+    if isinstance(value, dict):
+        return {_storable(k): _storable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_storable(v) for v in value]
+    return value
+
+
 class DocStore(Protocol):
     backend: str
 
@@ -95,6 +107,7 @@ class MemoryStore:
         self._docs: dict[tuple[str, str], Doc] = {}
         self._seeded: dict[str, int] = {}
         self._lock = threading.RLock()
+        self.writes = 0  # creates, changes and deletes made here (seeding is not one)
 
     def list(self, kind: str) -> list[Doc]:
         with self._lock:
@@ -109,21 +122,26 @@ class MemoryStore:
         with self._lock:
             if (kind, doc_id) in self._docs:
                 raise AlreadyExists(doc_id)
-            self._docs[(kind, doc_id)] = copy.deepcopy(body)
-            return copy.deepcopy(body)
+            stored = _storable(copy.deepcopy(body))
+            self._docs[(kind, doc_id)] = stored
+            self.writes += 1
+            return copy.deepcopy(stored)
 
     def mutate(self, kind: str, doc_id: str, fn: Callable[[Doc], Doc]) -> Doc:
         with self._lock:
             current = self._docs.get((kind, doc_id))
             if current is None:
                 raise NotFound(doc_id)
-            updated = fn(copy.deepcopy(current))
+            updated = _storable(fn(copy.deepcopy(current)))
             self._docs[(kind, doc_id)] = copy.deepcopy(updated)
+            self.writes += 1
             return updated
 
     def delete(self, kind: str, doc_id: str) -> bool:
         with self._lock:
-            return self._docs.pop((kind, doc_id), None) is not None
+            removed = self._docs.pop((kind, doc_id), None) is not None
+            self.writes += removed
+            return removed
 
     def seed(self, kind: str, docs: Seed, version: int) -> None:
         with self._lock:
@@ -179,6 +197,10 @@ class PostgresStore:
             )
         return self._conn
 
+    def close(self) -> None:
+        with self._lock:
+            self._drop_connection()
+
     def _drop_connection(self) -> None:
         try:
             if self._conn is not None:
@@ -226,6 +248,8 @@ class PostgresStore:
         return self._run(work)
 
     def create(self, kind: str, doc_id: str, body: Doc) -> Doc:
+        body = _storable(body)
+
         def work(conn: Any) -> Doc:
             cur = conn.execute(
                 "INSERT INTO mfg_docs (kind, id, body) VALUES (%s, %s, %s) "
@@ -248,7 +272,7 @@ class PostgresStore:
                 row = cur.fetchone()
                 if row is None:
                     raise NotFound(doc_id)
-                updated = fn(row[0])
+                updated = _storable(fn(row[0]))
                 conn.execute(
                     "UPDATE mfg_docs SET body = %s, updated_at = now() WHERE kind = %s AND id = %s",
                     (self._jsonb(updated), kind, doc_id),
@@ -324,37 +348,64 @@ _next_probe = 0.0
 _store_lock = threading.Lock()
 
 
+def _probe() -> PostgresStore | None:
+    """The database store if it answers now; else None, with a log line saying why."""
+    try:
+        dsn = _dsn()
+        return PostgresStore(dsn) if dsn else None
+    except Exception as e:
+        # The message can carry the host name; the type is enough to act on.
+        # `SecretIncomplete` only names the fields that are absent, so it is shown.
+        reason = type(e).__name__
+        if isinstance(e, SecretIncomplete):
+            reason = f"{reason}: {e}"
+        log.warning("document store: database unreachable (%s) — using memory", reason)
+        return None
+
+
 def get_store() -> DocStore:
     """The database when it answers, else the in-process fallback.
 
     A failed first connection is retried every `_PROBE_INTERVAL_S` — a task that
-    started before the database was reachable moves over on its own. Once on the
-    database there is no way back to memory: a later outage raises `StoreUnavailable`
-    instead of quietly diverging from the other task.
+    started before the database was reachable moves over on its own, and what was
+    written to memory until then is discarded (the web says so while it lasts).
+    Once on the database there is no way back to memory: a later outage raises
+    `StoreUnavailable` instead of quietly diverging from the other task.
     """
     global _store, _next_probe
     with _store_lock:
         if _store is not None and _store.backend == "postgres":
             return _store
-        now = time.monotonic()
-        if now >= _next_probe:
-            _next_probe = now + _PROBE_INTERVAL_S
-            try:
-                dsn = _dsn()
-                if dsn:
-                    _store = PostgresStore(dsn)
-                    log.info("document store: postgres")
-                    return _store
-            except Exception as e:
-                # The message can carry the host name; the type is enough to act on.
-                # `SecretIncomplete` only names the fields that are absent, so it is shown.
-                reason = type(e).__name__
-                if isinstance(e, SecretIncomplete):
-                    reason = f"{reason}: {e}"
-                log.warning("document store: database unreachable (%s) — using memory", reason)
+        if _store is not None and time.monotonic() < _next_probe:
+            return _store
+        _next_probe = time.monotonic() + _PROBE_INTERVAL_S
         if _store is None:
-            _store = MemoryStore()
-        return _store
+            # Nothing to answer from yet, so callers wait for the first probe: no
+            # one writes to a memory store that is about to be replaced.
+            _store = _probe() or MemoryStore()
+            if _store.backend == "postgres":
+                log.info("document store: postgres")
+            return _store
+        memory = _store
+    # A later probe can take seconds (secret read, connect timeout). It runs outside
+    # the lock, in the one caller that claimed it; the others keep answering from memory.
+    found = _probe()
+    if found is None:
+        return memory
+    with _store_lock:
+        current = _store
+        if current is not None and current is not memory:
+            found.close()  # replaced meanwhile; this connection is not needed
+            return current
+        discarded = getattr(memory, "writes", 0)
+        if discarded:
+            log.warning(
+                "document store: postgres — %d change(s) made in memory are discarded", discarded
+            )
+        else:
+            log.info("document store: postgres")
+        _store = found
+        return found
 
 
 def reset_store() -> None:

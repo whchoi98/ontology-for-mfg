@@ -133,6 +133,26 @@ def test_editing_an_approved_question_sends_it_back_to_review():
         cq.update_cq(cq_id, cq.CqUpdate(**QUESTION, version=1), "amy")
 
 
+def test_a_run_belongs_to_the_query_it_ran():
+    """An edited query starts unverified: the earlier verdict was about another query."""
+    cq_id = cq.create_cq(cq.CqInput(**QUESTION), "amy")["id"]
+    with _graph([]):
+        assert cq.run_cq(cq_id, "amy")["last_run"]["status"] == "fail"
+
+    reworded = cq.update_cq(
+        cq_id, cq.CqUpdate(**{**QUESTION, "question": "이 공장의 인시던트는?"}, version=1), "amy"
+    )
+    assert reworded["last_run"]["status"] == "fail"  # same query, the verdict stands
+
+    fixed = {**QUESTION, "cypher": QUESTION["cypher"].replace("RETURN i.id", "RETURN i.id, p.id")}
+    edited = cq.update_cq(cq_id, cq.CqUpdate(**fixed, version=2), "amy")
+    assert edited["last_run"] is None and edited["runs"] == []
+
+    # The old failure no longer blocks approval of a query it never ran.
+    cq.set_status(cq_id, "review", "amy")
+    assert cq.set_status(cq_id, "approved", "bo")["status"] == "approved"
+
+
 def test_comments_are_kept_in_order():
     cq_id = cq.create_cq(cq.CqInput(**QUESTION), "amy")["id"]
     cq.add_comment(cq_id, "기대 조건을 1행 이상으로 두면 됩니다.", "bo")

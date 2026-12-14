@@ -12,8 +12,9 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   the registry. The graph contract test uses the same reader.
 - `api/services/cypher_guard.py` holds the read-only gateway that lived in
   `routers/chat.py` (deny-list, `LIMIT` clamp, 100 rows / 32 KB) plus
-  `analyze()` and `run_readonly()`. The deny-list itself is unchanged;
-  ADR-002 is amended with the new location only.
+  `analyze()` and `run_readonly()`. The deny-list is the same one,
+  tightened in one place (Read-only gateway, below); ADR-002 is amended
+  with the new location only.
 
 ### Competency questions (`/cq`, `/api/cq`)
 - Define, share, verify. Status `draft → review → approved → retired` with
@@ -25,7 +26,10 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   `contains`). Without a graph the data stage is `skipped`, never a pass.
   The verdict stays inside the gateway's bounds: rows are counted as the
   graph returned them, a text search that misses on a result cut at 32 KB
-  is `skipped`, and "at most 100 rows" is refused at save.
+  is `skipped`, and "at most 100 rows" is refused at save. A run belongs
+  to the query it ran: editing the Cypher, the params or the expectation
+  drops the earlier runs, so an old verdict is never shown for, or counted
+  towards approving, a query it did not run.
 - `POST /api/cq/suggest`: a question → classes, relationships, gaps (what
   the ontology does not have) and a draft query. Haiku 4.5 with a forced
   tool call and a 20 s budget; a rule-based route answers when the model
@@ -61,7 +65,9 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   `ontology/build_shacl.py`; pytest fails when it is stale).
 - With no graph the rules are evaluated in memory on the generated dataset
   (`graph: "synthetic"`): 45 pass, 1 warning, 2 skipped (the hand-written
-  rules have no in-memory evaluator).
+  rules have no in-memory evaluator). Only the first rule, the probe,
+  decides that. A later rule the graph does not answer (a timeout, a 5xx)
+  is that rule's `error`; the live results of the others stand.
 
 ### Entry classes
 - `NodeSpec.entry` marks the 15 classes a traversal starts from;
@@ -81,6 +87,10 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   arguments, so a command override was ignored and the task always emptied
   and reloaded the graph. An argument that is not a step name stops the
   task before anything runs.
+- `data.load_search --labels Component` (or `MFG_SEARCH_LABELS`) rebuilds
+  a component-only index: what an API build from before the entry classes
+  expects, and the step to take before rolling the API back past them
+  (`docs/runbooks/deploy-production.md` → Rollback).
 
 ### Read-only gateway
 - The deny-list also refuses a procedure call written with whitespace
@@ -88,6 +98,11 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   `CALL db . labels()`), which it let through before. `apoc.cypher.*` and
   `apoc.periodic.*` were already refused (the `apoc` lookahead is an
   allow-list of six read-only namespaces); tests now pin both.
+- `run_readonly()` answers "graph unavailable" when the graph could not be
+  asked for a reason that is not the query's: no credentials (the client
+  signs inside the call, so this surfaced as a 500 on a metric or CQ run
+  and as `error` on every rule) and HTTP 401 / 403 / 429 (which read as a
+  refused query).
 
 ### Document store
 - `api/services/store.py`: one jsonb table (`mfg_docs`) on the Aurora
@@ -105,6 +120,14 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
 - A cluster secret without `host`, `username` or `password` is logged as
   `SecretIncomplete` with the names of the missing fields, never a value.
   Any other connection failure is still logged by its type only.
+- A task that started on memory moves to the database when a probe
+  succeeds, and what was written to memory is discarded, with a count in
+  the log; the web notice now says a reconnect discards those changes, not
+  only a restart. Callers wait for the first probe only; a later one runs
+  outside the lock, so an unreachable database no longer stalls every
+  definition request once a minute.
+- Both backends drop U+0000 from strings. jsonb cannot hold it, and a
+  save containing one was a 500 on PostgreSQL only.
 - New pin: `psycopg[binary]==3.3.10` (`pip-audit`: no known
   vulnerabilities).
 
@@ -136,10 +159,13 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   the Aurora connection with the task role, search quality on the reloaded
   index, Ontop accepting the generated SPARQL.
 
-Tests: pytest 598 + 8 skipped without PostgreSQL (the 8 store tests); CI
-runs those on its service container and skips the 4 full-dataset tests,
-which need `make data` output: 602 + 4 skipped. Web vitest 191 (+56); cdk
-Jest 53.
+The loader, gateway, rule-run, CQ-run and store fixes above came out of the
+automated reviews of the pull request, each checked against the code first.
+
+Tests: pytest 610 + 9 skipped without PostgreSQL (the store tests that
+need it); CI runs those on its service container and skips the 4
+full-dataset tests, which need `make data` output: 615 + 4 skipped. Web
+vitest 191 (+56); cdk Jest 53.
 
 ## Unreleased — 2026-12-13 (global inference profiles)
 

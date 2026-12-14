@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+from botocore.exceptions import NoCredentialsError
 
 from api.services import cypher_guard as cg
 
@@ -96,6 +97,12 @@ def _http_error(status: int) -> requests.HTTPError:
         (_http_error(500), cg.GraphUnavailable),
         (requests.ConnectionError("down"), cg.GraphUnavailable),
         (requests.Timeout("slow"), cg.GraphUnavailable),
+        # About the caller, not the query: IAM said no, or the request was throttled.
+        (_http_error(403), cg.GraphUnavailable),
+        (_http_error(429), cg.GraphUnavailable),
+        # The client signs inside the call, so missing credentials surface there.
+        (RuntimeError("no AWS credentials for Neptune SigV4"), cg.GraphUnavailable),
+        (NoCredentialsError(), cg.GraphUnavailable),
     ],
 )
 def test_neptune_failures_are_split_into_bad_query_and_unavailable(raised, expected):

@@ -20,6 +20,9 @@ are auto-id'd and a *full load recreates the index* (delete → create →
 `_bulk`) — re-running never duplicates documents. Embeddings come from
 `data.embedding` (same model / dimension as the API's query embedding);
 `--no-embed` indexes BM25-only documents (KNN then returns nothing).
+`--labels Component` (or `MFG_SEARCH_LABELS=Component`) rebuilds the
+component-only index an API build from before the entry classes expects — the
+step to take before rolling the API back past them.
 
 The Bedrock Knowledge Base for unstructured RAG (sample sheets, 8D PDFs) is not
 created by CloudFormation — AIStack only provisions its role and AOSS access
@@ -264,12 +267,20 @@ def index_documents(
     workers: int = 8,
     client=None,
     embed_fn: Callable[[str], list[float]] | None = None,
+    labels: Iterable[str] | None = None,
 ) -> int:
-    """Full load: (re)create the index, embed every entry-class node, bulk-index."""
+    """Full load: (re)create the index, embed every entry-class node (or only the
+    `labels` named), bulk-index. Nothing is deleted before the documents are built."""
     if embed and embed_fn is None:
         embed_fn = make_embedder(region=region)
-    docs = build_documents(output_dir, embed=embed_fn if embed else None, workers=workers)
-    if not any(d["label"] == "Component" for d in docs):
+    wanted = list(labels) if labels is not None else None
+    docs = build_documents(
+        output_dir, embed=embed_fn if embed else None, workers=workers, labels=wanted
+    )
+    if not docs or (
+        (wanted is None or "Component" in wanted)
+        and not any(d["label"] == "Component" for d in docs)
+    ):
         raise SystemExit(f"no components in {output_dir} — run `make data` first")
     client = client or make_client(host, region)
     if recreate:
@@ -290,9 +301,15 @@ def main(argv: list[str] | None = None) -> None:
         help="append without recreating the index (duplicates docs on re-run)",
     )
     p.add_argument("--workers", type=int, default=8)
+    p.add_argument(
+        "--labels",
+        default=os.environ.get("MFG_SEARCH_LABELS", ""),
+        help="comma-separated entry classes to index (default: all of them)",
+    )
     args = p.parse_args(argv)
     if not args.host:
         raise SystemExit("Set OPENSEARCH_HOST or pass --host")
+    labels = [name.strip() for name in args.labels.split(",") if name.strip()] or None
     n = index_documents(
         host=args.host,
         region=args.region,
@@ -301,10 +318,11 @@ def main(argv: list[str] | None = None) -> None:
         embed=not args.no_embed,
         recreate=not args.keep_index,
         workers=args.workers,
+        labels=labels,
     )
     print(
-        f"indexed {n} documents ({len(reg.entry_labels())} entry classes) into {args.index}"
-        + ("" if args.no_embed else " (with embeddings)")
+        f"indexed {n} documents ({len(labels or reg.entry_labels())} entry classes)"
+        f" into {args.index}" + ("" if args.no_embed else " (with embeddings)")
     )
 
 

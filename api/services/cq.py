@@ -359,6 +359,10 @@ def update_cq(cq_id: str, definition: CqUpdate, actor: str) -> Doc:
             "updated_at": _now(),
             "updated_by": actor,
         }
+        # A run belongs to the query and expectation it ran with: kept, it would
+        # show the edited query as verified and feed the approval gate.
+        if any(current.get(k) != fields[k] for k in ("cypher", "params", "expectation")):
+            updated["runs"] = []
         # What was approved is no longer what is stored.
         if changed and current.get("status") == "approved":
             updated["status"] = "review"

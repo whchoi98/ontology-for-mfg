@@ -63,7 +63,7 @@ describe("/metrics", () => {
     h.metricsApi.list.mockResolvedValue(list("memory"));
     render(<MetricsPage />);
     const notice = await screen.findByText(/메모리 저장소로 동작합니다/, {}, WAIT);
-    expect(notice.textContent).toContain("API를 재시작하면 사라지고");
+    expect(notice.textContent).toContain("데이터베이스에 다시 연결되거나 API를 재시작하면 사라지고");
   });
 
   it("shows the API's reasons when a save is refused (422) and keeps the draft", async () => {

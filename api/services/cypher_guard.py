@@ -20,6 +20,7 @@ import time
 from typing import Any
 
 import requests
+from botocore.exceptions import BotoCoreError, ClientError
 
 from api.services.neptune import get_neptune
 from ontology import cypher_refs
@@ -51,6 +52,9 @@ WRITE_PATTERN = re.compile(
 # ValidationException / context blow-up) and the SSE tool_result event.
 MAX_ROWS = 100
 RESULT_MAX_BYTES = 32_000
+# Answers about the caller, not the query: not authenticated, not authorised,
+# throttled. The graph was not asked, so these are not a `QueryError`.
+_NOT_ASKED = frozenset({401, 403, 429})
 _TRAILING_LIMIT = re.compile(
     r"\bLIMIT\s+(\d+|\$[A-Za-z_][A-Za-z0-9_]*)\s*$",
     re.IGNORECASE,
@@ -234,11 +238,15 @@ def run_readonly(
         rows = client.run_cypher(capped, params or {}) or []
     except requests.HTTPError as e:
         status = e.response.status_code if e.response is not None else 0
-        if 400 <= status < 500:
+        if 400 <= status < 500 and status not in _NOT_ASKED:
             detail = (e.response.text if e.response is not None else str(e))[:300]
             raise QueryError(detail) from e
         raise GraphUnavailable(f"neptune {status}") from e
     except requests.RequestException as e:
+        raise GraphUnavailable(type(e).__name__) from e
+    except (RuntimeError, BotoCoreError, ClientError) as e:
+        # The client signs inside the call (SigV4), so this is where missing
+        # credentials or a failed refresh show up — not at `get_neptune()`.
         raise GraphUnavailable(type(e).__name__) from e
     out = truncate_rows(rows, max_rows)
     out["latency_ms"] = int((time.perf_counter() - t0) * 1000)

@@ -219,6 +219,14 @@ scripts/deploy.sh --only api --tag <previous-sha>
 The ECS circuit breaker already reverts a deployment whose tasks never get
 healthy; `--tag` is for a build that is healthy but wrong.
 
+**Rolling the API back past the entry classes** (to `802ad57966ff`, v0.8.0,
+or older) once the 15-class index is loaded: those builds search without a
+class filter, so suppliers, plants and lanes show up among components in
+`/search` and `/spec-match`. Rebuild a component-only index first, then
+roll back — the loader task with `"command": ["search"]` and
+`MFG_SEARCH_LABELS=Component` (`docs/runbooks/data-load.md` → Loader
+task). Going forward again is the usual order: API, then the full index.
+
 ## Related
 
 - ADR-007 — CloudFront SSE compression disabled

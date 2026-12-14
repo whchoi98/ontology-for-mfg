@@ -246,6 +246,28 @@ def test_foreign_keys_stay_out_of_the_text_and_lanes_get_a_name():
     assert ls.document_for_node(reg.node_spec("Supplier"), {"name": "no id"}) is None
 
 
+def test_a_components_only_index_can_be_rebuilt_for_an_api_from_before_the_entry_classes(
+    dataset_dir, monkeypatch, capsys
+):
+    client = _FakeAOSS()
+    monkeypatch.setattr(ls, "make_client", lambda host, region: client)
+    monkeypatch.setenv("MFG_SEARCH_LABELS", "Component")
+    ls.main(["--host", "search.invalid", "--output-dir", str(dataset_dir), "--no-embed"])
+    assert len(client.docs) == 2958 and {d["label"] for d in client.docs} == {"Component"}
+    assert "indexed 2958 documents (1 entry classes)" in capsys.readouterr().out
+
+
+def test_a_class_that_is_not_an_entry_class_stops_the_load_before_the_index_is_touched(
+    dataset_dir,
+):
+    client = _FakeAOSS()
+    with pytest.raises(ValueError, match="not entry classes"):
+        ls.index_documents(
+            output_dir=dataset_dir, client=client, embed=False, labels=["Component", "Telemetry"]
+        )
+    assert client.log == []
+
+
 def test_build_documents_can_be_narrowed_and_refuses_a_non_entry_class(dataset_dir):
     docs = ls.build_documents(dataset_dir, labels=["Plant", "Region"])
     assert {d["label"] for d in docs} == {"Plant", "Region"}

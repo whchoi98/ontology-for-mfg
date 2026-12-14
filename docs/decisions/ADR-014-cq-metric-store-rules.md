@@ -166,8 +166,11 @@ a marker row as its lock so two tasks starting together seed once.
 Without a reachable database the store is an in-process dict with the
 built-in definitions, and every response says `store: "memory"` so the UI
 never presents such a write as saved. The database is probed again every
-60 s. Once on the database there is no way back to memory: an outage is a
-503, not a second, diverging copy.
+60 s; when it answers, the task moves to it and what was written to memory
+is discarded (logged with a count) rather than copied — the other task may
+already hold different documents under the same ids. Once on the database
+there is no way back to memory: an outage is a 503, not a second,
+diverging copy.
 
 ## Alternatives considered
 
@@ -219,10 +222,10 @@ never presents such a write as saved. The database is probed again every
 
 Measured on 2026-12-14:
 
-- `pytest`: 598 + 8 skipped without a database (the 8 store tests need
+- `pytest`: 610 + 9 skipped without a database (the 9 store tests need
   `MFG_TEST_PG_DSN`). CI runs those on a PostgreSQL 15 service container
   and skips the 4 full-dataset tests, which need `make data` output:
-  602 + 4 skipped. Web:
+  615 + 4 skipped. Web:
   `tsc`, vitest 191, eslint (0 errors), `next build`.
 - The API on PostgreSQL 15: seeding from six threads at once, eight
   concurrent CQ creations (ids sequential, no duplicate), a stale save

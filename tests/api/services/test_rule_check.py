@@ -77,6 +77,38 @@ def test_on_neptune_a_rule_with_rows_fails_and_one_bad_query_does_not_stop_the_r
     assert all("LIMIT 51" in call.args[0] for call in client.run_cypher.call_args_list)
 
 
+def test_a_rule_the_graph_does_not_answer_is_its_own_error_not_a_synthetic_run():
+    """After the probe, one timeout or 5xx must not discard the live results."""
+    import requests
+
+    def run_cypher(cypher, params):
+        if "CRITICAL" in cypher:
+            raise requests.HTTPError(response=MagicMock(status_code=500, text="timed out"))
+        return []
+
+    client = MagicMock()
+    client.run_cypher.side_effect = run_cypher
+    with patch("api.services.cypher_guard.get_neptune", return_value=client):
+        out = rc.run_rules()
+    assert out["graph"] == "neptune" and out["_synthetic"] is False
+    by_id = {r["rule_id"]: r for r in out["results"]}
+    unanswered = by_id["BIZ-CRITICAL-INCIDENT-8D"]
+    assert unanswered["status"] == "error" and "neptune 500" in unanswered["detail"]
+    assert out["error"] == 1 and out["pass"] == 47
+    assert client.run_cypher.call_count == 48
+
+
+def test_a_probe_the_graph_does_not_answer_moves_the_whole_run_to_the_dataset():
+    import requests
+
+    client = MagicMock()
+    client.run_cypher.side_effect = requests.ConnectionError("down")
+    with patch("api.services.cypher_guard.get_neptune", return_value=client):
+        out = rc.run_rules()
+    assert out["graph"] == "synthetic" and out["_synthetic"] is True
+    assert client.run_cypher.call_count == 1  # the probe only
+
+
 def test_a_warning_rule_with_rows_warns_instead_of_failing():
     rule = rl.rule("CARD-Component-SUPPLIED_BY-out-MIN2")
     out = rc._outcome(rule, [{"id": "c", "found": 1}] * (rl.VIOLATION_LIMIT + 1), 12)

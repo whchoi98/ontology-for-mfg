@@ -42,6 +42,17 @@ def test_create_get_list_delete(docs):
     assert [d["id"] for d in store.list(kind)] == ["b"]
 
 
+def test_a_nul_character_is_dropped_the_same_way_on_both_backends(docs):
+    """jsonb cannot hold U+0000: PostgreSQL would refuse the whole document."""
+    store, kind = docs
+    made = store.create(kind, "a", {"id": "a", "text": "a\x00b", "tags": ["x\x00", {"k\x00": 1}]})
+    assert made == {"id": "a", "text": "ab", "tags": ["x", {"k": 1}]}
+    assert store.get(kind, "a") == made
+
+    changed = store.mutate(kind, "a", lambda doc: {**doc, "text": "\x00c\x00"})
+    assert changed["text"] == "c" and store.get(kind, "a")["text"] == "c"
+
+
 def test_kinds_do_not_see_each_other(docs):
     store, kind = docs
     store.create(kind, "x", {"id": "x"})
@@ -144,6 +155,65 @@ def test_once_on_the_database_the_store_never_goes_back_to_memory(monkeypatch):
     monkeypatch.setattr(st, "PostgresStore", lambda dsn: (_ for _ in ()).throw(OSError("down")))
     monkeypatch.setattr(st, "_next_probe", 0.0)
     assert st.get_store() is first
+
+
+def test_a_later_probe_does_not_hold_up_other_callers(monkeypatch):
+    """Only the first probe is waited for. A re-probe can take seconds (secret read,
+    connect timeout); meanwhile everyone else keeps answering from memory."""
+    import threading
+
+    monkeypatch.setenv("MFG_STORE_DSN", "postgresql://example")
+    entered, release = threading.Event(), threading.Event()
+
+    class Slow:
+        backend = "postgres"
+
+        def __init__(self, dsn):
+            entered.set()
+            assert release.wait(5)
+
+    monkeypatch.setattr(st, "PostgresStore", lambda dsn: (_ for _ in ()).throw(OSError("down")))
+    memory = st.get_store()
+    assert memory.backend == "memory"
+
+    monkeypatch.setattr(st, "PostgresStore", Slow)
+    monkeypatch.setattr(st, "_next_probe", 0.0)
+    found: list = []
+    prober = threading.Thread(target=lambda: found.append(st.get_store()))
+    prober.start()
+    assert entered.wait(5)
+
+    answered: list = []
+    other = threading.Thread(target=lambda: answered.append(st.get_store()))
+    other.start()
+    other.join(2)
+    assert answered == [memory]  # did not wait for the probe in flight
+
+    release.set()
+    prober.join(5)
+    assert found[0].backend == "postgres" and st.get_store() is found[0]
+
+
+def test_changes_made_in_memory_are_reported_when_the_database_takes_over(monkeypatch, caplog):
+    monkeypatch.setenv("MFG_STORE_DSN", "postgresql://example")
+    monkeypatch.setattr(st, "PostgresStore", lambda dsn: (_ for _ in ()).throw(OSError("down")))
+    memory = st.get_store()
+    memory.seed("k", [("seeded", {"id": "seeded"})], 1)  # seeding is not a user's change
+    memory.create("k", "a", {"id": "a"})
+    memory.mutate("k", "a", lambda doc: {**doc, "n": 1})
+    memory.delete("k", "a")
+
+    class Connected:
+        backend = "postgres"
+
+        def __init__(self, dsn):
+            pass
+
+    monkeypatch.setattr(st, "PostgresStore", Connected)
+    monkeypatch.setattr(st, "_next_probe", 0.0)
+    with caplog.at_level("INFO", logger=st.log.name):
+        assert st.get_store().backend == "postgres"
+    assert "3 change(s) made in memory are discarded" in caplog.text
 
 
 def test_the_dsn_comes_from_the_cluster_secret(monkeypatch):

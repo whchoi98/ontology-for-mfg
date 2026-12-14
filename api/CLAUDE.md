@@ -114,9 +114,11 @@ api/
   names and whether the registry declares it (no graph needed);
   `run_readonly()` raises `ReadOnlyViolation` before anything is sent,
   `QueryError` when Neptune refuses the query (HTTP 4xx) and
-  `GraphUnavailable` when it could not be asked. Callers turn the last one
-  into `skipped` / `graph_unavailable` — never into a pass or an empty
-  result. Seed Cypher in `services/metrics.py` and `services/cq.py` is
+  `GraphUnavailable` when it could not be asked: no endpoint, no
+  credentials (the client signs inside the call), a timeout, a 5xx, or an
+  answer about the caller rather than the query (401 / 403 / 429). Callers
+  turn the last one into `skipped` / `graph_unavailable` — never into a
+  pass or an empty result. Seed Cypher in `services/metrics.py` and `services/cq.py` is
   covered by the graph contract test like any other API Cypher
 - **Metric tools** — `metric_search` returns contracts (id, name, unit,
   params) without the Cypher; `metric_run` executes the stored definition
@@ -128,10 +130,15 @@ api/
   rows the graph returned (not the ones left after the 32 KB cut), answers
   `skipped` when a `contains` search misses on a cut result, and
   `cq.problems` refuses `max_rows` ≥ 100 (100 rows read cannot tell 100 from
-  more)
+  more). A run belongs to the query it ran: `update_cq` drops `runs` when
+  the Cypher, params or expectation change
 - **Document store** — `store.get_store()` is PostgreSQL when
   `MFG_STORE_DSN` or `AURORA_SECRET_ARN` leads to a reachable database,
-  else memory (probed again every 60 s). Once on PostgreSQL it never falls
+  else memory (probed again every 60 s; callers wait only for the first
+  probe, a later one runs outside the lock). When the database answers the
+  task moves to it and the changes made in memory are discarded, with a
+  count in the log. Both backends drop U+0000 from strings (jsonb cannot
+  hold it). Once on PostgreSQL it never falls
   back: an outage raises `StoreUnavailable` → 503. Routers map
   `InvalidDefinition` / `InvalidCq` → 422 `{problems}`, `NotFound` → 404,
   `VersionConflict` → 409 `{current_version}`, `Forbidden` → 403
@@ -226,7 +233,9 @@ api/
   `rule_check.run_rules()` evaluates range and cardinality rules in memory
   (`ontology.rules.violations`, ~2 s to build the dataset once, then
   cached) and answers `graph: "synthetic"`; hand-written rules have no
-  in-memory evaluator and are `skipped`. The last run is cached per task
+  in-memory evaluator and are `skipped`. Only the first rule (the probe)
+  decides that: a later rule the graph does not answer is that rule's
+  `error`, and the live results of the others stand. The last run is cached per task
   for 10 minutes — the two tasks can show different "last run" times
 - **Deterministic fallback first** — every scenario must have a synthetic
   fallback that renders without external services (including when

@@ -293,8 +293,8 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after ADR-014: pytest 598 + 8 skipped without `MFG_TEST_PG_DSN`; CI,
-  with its PostgreSQL service and no `make data` output, 602 + 4 skipped;
+  (after ADR-014: pytest 610 + 9 skipped without `MFG_TEST_PG_DSN`; CI,
+  with its PostgreSQL service and no `make data` output, 615 + 4 skipped;
   web vitest 191; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
