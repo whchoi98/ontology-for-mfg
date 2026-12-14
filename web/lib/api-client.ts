@@ -37,6 +37,76 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return r.json();
 }
 
+/** A failed call to one of the definition APIs (competency questions, metrics, rules),
+ *  with what the API said about it — so a page can show "쓰기 구문 SET은 저장할 수
+ *  없습니다" instead of "→ 422". */
+export class ApiError extends Error {
+  readonly status: number;
+  /** Reasons from a 422 (`detail.problems`, or Pydantic's field errors). */
+  readonly problems: string[];
+  /** The stored version from a 409 (`detail.current_version`): someone else saved first. */
+  readonly currentVersion?: number;
+
+  constructor(status: number, message: string, problems: string[] = [], currentVersion?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.problems = problems;
+    this.currentVersion = currentVersion;
+  }
+}
+
+const STATUS_MESSAGE: Record<number, string> = {
+  403: "이 정의를 바꿀 권한이 없습니다",
+  404: "대상을 찾을 수 없습니다",
+  409: "다른 사람이 먼저 저장했습니다",
+  422: "입력을 확인하세요",
+  503: "저장소에 연결할 수 없습니다",
+};
+
+/** FastAPI error bodies: `{detail: {problems, message, current_version}}` from the
+ *  routers, `{detail: [{loc, msg}]}` from request validation, or `{detail: "text"}`. */
+async function apiErrorFrom(path: string, r: Response): Promise<ApiError> {
+  let message = STATUS_MESSAGE[r.status] ?? `${path} → ${r.status}`;
+  let problems: string[] = [];
+  let currentVersion: number | undefined;
+  try {
+    const detail = ((await r.json()) as { detail?: unknown }).detail;
+    if (Array.isArray(detail)) {
+      problems = detail.map((d) => {
+        const item = (d ?? {}) as { loc?: unknown[]; msg?: unknown };
+        const field = Array.isArray(item.loc) ? item.loc.slice(1).join(".") : "";
+        return field ? `${field}: ${String(item.msg ?? "")}` : String(item.msg ?? "");
+      });
+    } else if (detail && typeof detail === "object") {
+      const d = detail as { problems?: unknown; message?: unknown; current_version?: unknown };
+      if (Array.isArray(d.problems)) problems = d.problems.map(String);
+      if (typeof d.message === "string" && d.message) message = d.message;
+      if (typeof d.current_version === "number") currentVersion = d.current_version;
+    } else if (typeof detail === "string" && detail) {
+      message = detail;
+    }
+  } catch {
+    // Not JSON (a proxy error page): the status message stands.
+  }
+  return new ApiError(r.status, message, problems, currentVersion);
+}
+
+async function requestJson<T>(
+  method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, signal?: AbortSignal,
+): Promise<T> {
+  const r = await fetch(apiUrl(path), {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "include",
+    signal,
+  });
+  if (r.status === 401) handleUnauthorized();
+  if (!r.ok) throw await apiErrorFrom(path, r);
+  return r.json();
+}
+
 export const api = {
   search: (q: string, persona = "buyer", top_n = 10) =>
     postJson<{ hits: unknown[]; subgraph: unknown }>("/search", { q, persona, top_n }),
@@ -150,6 +220,225 @@ export const opsTrace = (limit = 50, sessionId?: string) => {
     ? `?limit=${limit}&session_id=${encodeURIComponent(sessionId)}`
     : `?limit=${limit}`;
   return getJson<TraceResponse>(`/ops/trace${qp}`);
+};
+
+// ─── Competency questions · metric store · rules ─────────────────────────────
+// Failures from these throw `ApiError`.
+
+/** Where definitions live. `memory` = the database is not connected: what is saved
+ *  is lost on restart and not shared between API tasks. */
+export type StoreBackend = "postgres" | "memory";
+
+/** Static report on a query against the ontology registry (`cypher_guard.analyze`). */
+export interface CypherCheck {
+  ok: boolean;
+  empty: boolean;
+  read_only: boolean;
+  blocked_clause: string | null;
+  labels: string[];
+  rels: string[];
+  params: string[];
+  unknown_labels: string[];
+  unknown_rels: string[];
+  bad_patterns: string[];
+  unknown_rel_props: string[];
+}
+
+export type Scalar = string | number;
+
+export type MetricParamType = "string" | "integer" | "number";
+export interface MetricParam {
+  name: string;
+  type: MetricParamType;
+  required: boolean;
+  default: Scalar | null;
+  description: string;
+  example: Scalar | null;
+}
+export interface MetricInput {
+  name: string;
+  description: string;
+  unit: string;
+  cypher: string;
+  params: MetricParam[];
+  keywords: string[];
+}
+export interface MetricDoc extends MetricInput {
+  id: string;
+  version: number;
+  owner?: string;
+  builtin?: boolean;
+  updated_at?: string;
+  updated_by?: string;
+  check: CypherCheck;
+}
+export interface MetricList { metrics: MetricDoc[]; count: number; store: StoreBackend }
+export interface MetricValidation { ok: boolean; problems: string[]; check: CypherCheck }
+export interface MetricRun {
+  metric_id: string;
+  name?: string;
+  unit?: string;
+  version?: number;
+  params?: Record<string, Scalar>;
+  /** `graph_unavailable`: the graph was not asked — no figure. `query_error`: Neptune refused the query. */
+  status: "ok" | "graph_unavailable" | "query_error";
+  columns: string[];
+  rows: Record<string, unknown>[];
+  row_count: number;
+  truncated?: boolean;
+  latency_ms?: number;
+  note?: string;
+  error?: string;
+}
+
+export const metricsApi = {
+  list: () => requestJson<MetricList>("GET", "/metrics"),
+  create: (body: MetricInput & { id: string }) => requestJson<MetricDoc>("POST", "/metrics", body),
+  update: (id: string, body: MetricInput & { version: number }) =>
+    requestJson<MetricDoc>("PUT", `/metrics/${encodeURIComponent(id)}`, body),
+  remove: (id: string) =>
+    requestJson<{ deleted: boolean }>("DELETE", `/metrics/${encodeURIComponent(id)}`),
+  validate: (body: MetricInput) => requestJson<MetricValidation>("POST", "/metrics/validate", body),
+  run: (id: string, params: Record<string, Scalar>) =>
+    requestJson<MetricRun>("POST", `/metrics/${encodeURIComponent(id)}/run`, { params }),
+};
+
+export type CqStatus = "draft" | "review" | "approved" | "retired";
+export type CqRunStatus = "pass" | "fail" | "skipped" | "error";
+export interface CqExpectation {
+  kind: "min_rows" | "max_rows" | "contains";
+  value: number;
+  text: string;
+}
+export interface CqInput {
+  question: string;
+  persona: string | null;
+  cypher: string;
+  params: Record<string, Scalar>;
+  expectation: CqExpectation;
+  gaps: string[];
+}
+export interface CqComment {
+  by: string;
+  at: string;
+  text: string;
+  kind: "comment" | "status";
+  to?: CqStatus;
+}
+export interface CqRun {
+  at: string;
+  by: string;
+  status: CqRunStatus;
+  /** Where a result came from: the static ontology check or the data in the graph. */
+  stage?: "ontology" | "data";
+  detail?: string;
+  row_count?: number;
+  latency_ms?: number;
+  sample?: unknown[];
+}
+export interface CqDoc extends CqInput {
+  id: string;
+  status: CqStatus;
+  version: number;
+  author?: string;
+  builtin?: boolean;
+  updated_at?: string;
+  comments?: CqComment[];
+  runs?: CqRun[];
+  check: CypherCheck;
+  last_run: CqRun | null;
+}
+export interface CqList { cqs: CqDoc[]; count: number; store: StoreBackend }
+export interface CqRunAll {
+  total: number; pass: number; fail: number; skipped: number; error: number; cqs: CqDoc[];
+}
+export interface CqCoverage {
+  cq_count: number;
+  classes: { label: string; ko: string; group: string; entry: boolean; cqs: string[] }[];
+  relations: { rel: string; src: string[]; dst: string[]; cqs: string[] }[];
+  gaps: { name: string; cqs: string[] }[];
+  classes_covered: number;
+  classes_total: number;
+  relations_covered: number;
+  relations_total: number;
+}
+export interface CqSuggestion {
+  question: string;
+  /** `model`: Bedrock mapped the question; `rules`: the keyword fallback did. */
+  source: "model" | "rules";
+  /** The guardrail refused the question: the model was not called and the rules answered. */
+  guardrail_blocked?: boolean;
+  classes: { label: string; ko: string; group: string; entry: boolean; reason: string }[];
+  relations: { src: string; rel: string; dst: string }[];
+  entry_class: string | null;
+  gaps: string[];
+  cypher: string;
+  params: Record<string, Scalar>;
+  check: CypherCheck;
+}
+
+const cqPath = (id: string, tail = "") => `/cq/${encodeURIComponent(id)}${tail}`;
+
+export const cqApi = {
+  list: () => requestJson<CqList>("GET", "/cq"),
+  create: (body: CqInput) => requestJson<CqDoc>("POST", "/cq", body),
+  update: (id: string, body: CqInput & { version: number }) =>
+    requestJson<CqDoc>("PUT", cqPath(id), body),
+  remove: (id: string) => requestJson<{ deleted: boolean }>("DELETE", cqPath(id)),
+  setStatus: (id: string, to: CqStatus, note = "") =>
+    requestJson<CqDoc>("POST", cqPath(id, "/status"), { to, note }),
+  comment: (id: string, text: string) =>
+    requestJson<CqDoc>("POST", cqPath(id, "/comments"), { text }),
+  run: (id: string) => requestJson<CqDoc>("POST", cqPath(id, "/run")),
+  runAll: () => requestJson<CqRunAll>("POST", "/cq/run-all"),
+  coverage: () => requestJson<CqCoverage>("GET", "/cq/coverage"),
+  suggest: (question: string, persona?: string | null) =>
+    requestJson<CqSuggestion>("POST", "/cq/suggest", persona ? { question, persona } : { question }),
+};
+
+export type RuleKind = "range" | "cardinality" | "custom";
+export type RuleStatus = "pass" | "fail" | "warn" | "skipped" | "error";
+export interface RuleDoc {
+  id: string;
+  kind: RuleKind;
+  title: string;
+  severity: "violation" | "warning";
+  labels: string[];
+  rels: string[];
+  /** The form that is executed. */
+  cypher: string;
+  /** For an RDF / virtual graph endpoint; null for a hand-written rule. */
+  sparql: string | null;
+  shacl: string | null;
+}
+export interface RuleResult {
+  rule_id: string;
+  status: RuleStatus;
+  violations: number;
+  /** More violations exist than the cap returned. */
+  more?: boolean;
+  sample?: Record<string, unknown>[];
+  latency_ms?: number;
+  detail?: string;
+}
+export interface RuleRun {
+  graph: "neptune" | "synthetic";
+  /** Evaluated on the generated dataset because the graph was not reachable. */
+  _synthetic?: boolean;
+  ran_at?: number;
+  total: number;
+  pass?: number;
+  fail?: number;
+  warn?: number;
+  skipped?: number;
+  error?: number;
+  results: RuleResult[];
+}
+export interface RuleList { rules: RuleDoc[]; count: number; last_run: RuleRun | null }
+
+export const rulesApi = {
+  list: () => requestJson<RuleList>("GET", "/rules"),
+  run: () => requestJson<RuleRun>("POST", "/rules/run"),
 };
 
 export type StreamEvent = { type: string; [k: string]: unknown };

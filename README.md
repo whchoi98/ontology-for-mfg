@@ -26,10 +26,19 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
 - **5 personas** — Buyer / Engineer / Quality / SCM / Plant; same scenario
   surfaces different framings per persona
 - **Agentic AI** — Claude Sonnet 5.5 on Bedrock `converse_stream` with
-  tool-use across `search_semantic`, `neptune_query` (read-only gateway),
-  `kb_retrieve`, `compliance_check`, `memory_save`; token-level SSE
+  tool-use across `search_semantic`, `metric_search`, `metric_run`,
+  `neptune_query` (read-only gateway), `kb_retrieve`, `compliance_check`,
+  `memory_save`; token-level SSE
   streaming, a stop button, and persona-tuned follow-up question chips
   after every turn (Haiku 4.5)
+- **Competency questions, metric store, rules** — `/cq` keeps the
+  questions the ontology must answer as records that are defined, reviewed
+  and verified (statically against the ontology, then against the data),
+  and suggests the classes and relationships a new question needs; `/metrics`
+  holds named, parameterised metric definitions the chat agent looks up and
+  runs before writing its own query; `/rules` runs 48 ontology rules and
+  shows each as openCypher, SPARQL and SHACL. All of it is read-only on the
+  graph (ADR-014)
 - **Guardrails** — Bedrock Guardrails (STANDARD tier, Korean-capable)
   screen every question before the model runs and every answer after it
   streams
@@ -59,6 +68,7 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
 | LLM | Bedrock Converse — Sonnet 5.5 (chat agent) + Haiku 4.5 (8D, follow-ups) + Haiku 5.5 (codegraph labels), global inference profiles · Bedrock Guardrails |
 | Graph | Amazon Neptune 1.4.8.1 (openCypher, VPC-internal) |
 | Search | Amazon OpenSearch Serverless (VECTORSEARCH, k-NN HNSW) |
+| Document store | Aurora PostgreSQL Serverless v2 (competency questions, metric definitions) |
 | Auth | Amazon Cognito |
 | Compute | ECS Fargate ARM64 |
 | Edge | CloudFront + ACM custom domain |
@@ -69,7 +79,7 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
 ```
 api/         FastAPI backend (12+ routers, ops console, SSE streams)
 web/         Next.js 16 App Router (12 scenarios, object explorer, schema graph, /manny popup, PDF export)
-ontology/    Graph contract registry (SSOT) + generated schema.ttl
+ontology/    Graph contract registry (SSOT) + generated schema.ttl · rules + generated shapes.ttl
 data/        Synthetic generators + standards loaders + schemas
 loader/      One-shot ECS loader image (schema → graph → search)
 infra-cdk/   AWS CDK (network/data/compute/ai/edge/observability)

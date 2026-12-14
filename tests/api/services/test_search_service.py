@@ -82,3 +82,32 @@ def test_aoss_auth_picks_up_rotated_credentials(mock_os_cls, mock_session):
     h2 = _signed_headers()
     assert "AKIANEWKEY" in h2["Authorization"]
     assert h2["X-Amz-Security-Token"] == "new-token"
+
+
+@patch("api.services.search.boto3.Session")
+@patch("api.services.search.OpenSearch")
+@patch("api.services.embedding.bedrock_runtime")
+def test_a_label_filter_reaches_both_queries(mock_br, mock_os_cls, mock_session):
+    """The index holds every entry class; `labels` keeps a search inside some of them.
+    k-NN is filtered after the nearest neighbours are picked (works on every engine),
+    so it asks for more of them."""
+    mock_session.return_value.get_credentials.return_value = _RotatingCreds()
+    mock_br.return_value.invoke_model.return_value = {
+        "body": MagicMock(read=lambda: b'{"embedding":[0.1,0.2,0.3]}')
+    }
+    mock_os = MagicMock()
+    mock_os.search.return_value = {"hits": {"hits": []}}
+    mock_os_cls.return_value = mock_os
+    svc = HybridSearchService(host="dummy", region="ap-northeast-2")
+
+    svc.hybrid_search("BlueOcean", top_n=5, labels=["Supplier", "SubSupplier"])
+    bm25, knn = (c.kwargs["body"]["query"] for c in mock_os.search.call_args_list)
+    wanted = [{"terms": {"label": ["Supplier", "SubSupplier"]}}]
+    assert bm25["bool"]["filter"] == wanted and "match" in bm25["bool"]["must"][0]
+    assert knn["bool"]["filter"] == wanted
+    assert knn["bool"]["must"][0]["knn"]["embedding"]["k"] == 200
+
+    mock_os.search.reset_mock()
+    svc.hybrid_search("BGA package", top_n=5)  # unfiltered: the queries are unchanged
+    bm25, knn = (c.kwargs["body"]["query"] for c in mock_os.search.call_args_list)
+    assert "match" in bm25 and knn["knn"]["embedding"]["k"] == 50

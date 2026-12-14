@@ -49,9 +49,19 @@ def bedrock_agent_runtime():
     return _client("bedrock-agent-runtime", config=_BEDROCK_CONFIG)
 
 
+# The document store reads the Aurora secret while holding its connect lock
+# (api/services/store.py). botocore's defaults (60 s per attempt, 5 attempts)
+# would park every request that needs the store behind one unreachable endpoint.
+_SECRETS_CONFIG = Config(
+    connect_timeout=3,
+    read_timeout=5,
+    retries={"mode": "standard", "max_attempts": 2},
+)
+
+
 @functools.lru_cache(maxsize=8)
 def secretsmanager():
-    return _client("secretsmanager")
+    return _client("secretsmanager", config=_SECRETS_CONFIG)
 
 
 @functools.lru_cache(maxsize=8)

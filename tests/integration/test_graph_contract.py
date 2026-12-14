@@ -29,6 +29,7 @@ import pytest
 
 from data.load_graph import build_graph
 from data.synthetic.pipeline import generate_dataset
+from ontology import cypher_refs
 from ontology import registry as reg
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -172,33 +173,8 @@ def collect_api_cypher() -> list[_Query]:
 
 
 # ───────────────────────────────── Cypher parsing ───────────────────────────
-
-_IDENT = r"[A-Za-z_]\w*"
-_MAP = r"\{[^{}]*\}"
-
-
-def _node(p: str) -> str:
-    """`(var:Label:Other {k: v})` with named groups <p>v / <p>l / <p>m."""
-    return (
-        r"\(\s*(?P<" + p + r"v>" + _IDENT + r")?\s*"
-        r"(?P<" + p + r"l>(?::\s*`?" + _IDENT + r"`?\s*)*)"
-        r"(?P<" + p + r"m>" + _MAP + r")?\s*\)"
-    )
-
-
-_REL = (
-    r"(?P<lt><)?-\[\s*(?P<rv>" + _IDENT + r")?\s*"
-    r"(?::\s*(?P<rt>`?" + _IDENT + r"`?(?:\s*\|\s*:?`?" + _IDENT + r"`?)*))?"
-    r"(?P<rm>" + _MAP + r")?[^\]]*\]-(?P<gt>>)?"
-)
-NODE_RE = re.compile(_node("a"))
-REL_RE = re.compile(_REL)
-TRIPLE_RE = re.compile(r"(?=" + _node("a") + r"\s*" + _REL + r"\s*" + _node("b") + r")")
-MAP_KEY_RE = re.compile(r"(" + _IDENT + r")\s*:")
-
-
-def _labels(group: str | None) -> list[str]:
-    return re.findall(_IDENT, (group or "").replace("`", ""))
+# The reader itself lives in `ontology/cypher_refs.py`: the API uses the same one at
+# runtime for the queries users save (competency questions, metrics).
 
 
 @dataclass
@@ -214,41 +190,10 @@ class ParsedQuery:
 
 
 def parse_cypher(q: _Query) -> ParsedQuery:
-    text = q.text
-    pq = ParsedQuery(q)
-    for m in NODE_RE.finditer(text):
-        lbls = _labels(m.group("al"))
-        pq.labels.update(lbls)
-        if m.group("av") and lbls:
-            pq.var_label.setdefault(m.group("av"), set()).update(lbls)
-        for key in MAP_KEY_RE.findall(m.group("am") or ""):
-            for lbl in lbls:
-                pq.node_props.add((lbl, key))
-    for m in REL_RE.finditer(text):
-        types = _labels(m.group("rt"))
-        pq.rels.update(types)
-        if m.group("rv") and types:
-            pq.var_rel.setdefault(m.group("rv"), set()).update(types)
-        for key in MAP_KEY_RE.findall(m.group("rm") or ""):
-            for t in types:
-                pq.rel_props.add((t, key))
-    for m in TRIPLE_RE.finditer(text):
-        a_lbls = _labels(m.group("al")) or sorted(pq.var_label.get(m.group("av") or "", ()))
-        b_lbls = _labels(m.group("bl")) or sorted(pq.var_label.get(m.group("bv") or "", ()))
-        types = _labels(m.group("rt"))
-        if not (a_lbls and b_lbls and types) or bool(m.group("lt")) == bool(m.group("gt")):
-            continue  # unlabeled end, untyped or undirected: nothing to check
-        if m.group("lt"):
-            a_lbls, b_lbls = b_lbls, a_lbls
-        for a, t, b in itertools.product(a_lbls, types, b_lbls):
-            pq.triples.add((a, t, b))
-    for m in re.finditer(rf"(?<![\w$.])({_IDENT})\.({_IDENT})\b", text):
-        var, prop = m.groups()
-        for lbl in pq.var_label.get(var, ()):
-            pq.node_props.add((lbl, prop))
-        for rel in pq.var_rel.get(var, ()):
-            pq.rel_props.add((rel, prop))
-    return pq
+    r = cypher_refs.parse(q.text)
+    return ParsedQuery(
+        q, r.labels, r.rels, r.var_label, r.var_rel, r.triples, r.node_props, r.rel_props
+    )
 
 
 # ─────────────────────────────────── fixtures ───────────────────────────────

@@ -154,3 +154,85 @@ class PdmResponse(_LooseModel):
     sensors: list[PdmSensor] = Field(default_factory=list)
     alerts: list[PdmAlert] = Field(default_factory=list)
     alerts_simulated: bool = False
+
+
+# ─── Metric store / competency questions / rules ───────────────────────────
+
+
+class MetricDoc(_LooseModel):
+    id: str
+    name: str
+    cypher: str
+    version: int
+    params: list[dict[str, Any]] = Field(default_factory=list)
+    check: dict[str, Any] = Field(default_factory=dict)
+
+
+class MetricListResponse(_LooseModel):
+    metrics: list[MetricDoc] = Field(default_factory=list)
+    count: int = 0
+    store: str = "memory"
+
+
+class MetricValidation(_LooseModel):
+    ok: bool
+    problems: list[str] = Field(default_factory=list)
+    check: dict[str, Any] = Field(default_factory=dict)
+
+
+class MetricRunResponse(_LooseModel):
+    metric_id: str
+    status: str
+    columns: list[str] = Field(default_factory=list)
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    row_count: int = 0
+
+
+class CqDoc(_LooseModel):
+    id: str
+    question: str
+    status: str
+    version: int
+    cypher: str = ""
+    check: dict[str, Any] = Field(default_factory=dict)
+    last_run: dict[str, Any] | None = None
+
+
+class CqListResponse(_LooseModel):
+    cqs: list[CqDoc] = Field(default_factory=list)
+    count: int = 0
+    store: str = "memory"
+
+
+class CqSuggestion(_LooseModel):
+    question: str
+    source: str
+    classes: list[dict[str, Any]] = Field(default_factory=list)
+    relations: list[dict[str, Any]] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    cypher: str = ""
+    check: dict[str, Any] = Field(default_factory=dict)
+
+
+class CqCoverageResponse(_LooseModel):
+    cq_count: int
+    classes: list[dict[str, Any]] = Field(default_factory=list)
+    relations: list[dict[str, Any]] = Field(default_factory=list)
+    gaps: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CqRunAllResponse(_LooseModel):
+    total: int
+    cqs: list[CqDoc] = Field(default_factory=list)
+
+
+class RuleRunResponse(_LooseModel):
+    graph: str
+    total: int
+    results: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RulesResponse(_LooseModel):
+    rules: list[dict[str, Any]] = Field(default_factory=list)
+    count: int = 0
+    last_run: RuleRunResponse | None = None

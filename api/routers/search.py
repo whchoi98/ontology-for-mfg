@@ -39,7 +39,7 @@ def _synthetic_subgraph(component_id: str | None) -> dict:
 def search(req: SearchRequest = Body(...)) -> dict:
     synthetic = False
     try:
-        hits = get_search().hybrid_search(req.q, top_n=req.top_n * 2)
+        hits = get_search().hybrid_search(req.q, top_n=req.top_n * 2, labels=["Component"])
         docs = [
             {"id": h["_id"], "text": h["_source"].get("text", ""), **h["_source"]} for h in hits
         ]

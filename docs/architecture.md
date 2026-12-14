@@ -41,9 +41,15 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   regulations) stored comma-joined.
 - **Amazon OpenSearch Serverless** — `ontology-mfg-dev-search`
   collection, type `VECTORSEARCH`. Korean Nori analyzer for BM25 +
-  k-NN HNSW for 1024-d Titan embeddings.
-- **Aurora Serverless** — AgentCore Memory backing store
-  (DynamoDB-shaped per-session facts table `ontology-mfg-dev-memory`).
+  k-NN HNSW for 1024-d Titan embeddings. One document per node of the 15
+  entry classes (4,370), so a name resolves to the node a traversal starts
+  from. ADR-014.
+- **Aurora PostgreSQL Serverless v2** (15.8, `mfg` database) — the document
+  store for what users define at runtime: competency questions and metric
+  definitions, one jsonb table (`mfg_docs`). Shared by the two API tasks;
+  with no reachable database the API answers from an in-process copy and
+  says so (`store: "memory"`). ADR-014. (`memory_save` is separate: it
+  targets a DynamoDB table that is not provisioned.)
 - **Bedrock Knowledge Base** — datasheet / 8D / regulation passages.
   Created post-deploy (needs the AOSS vector index first); CDK provisions
   only its IAM role + data access policy.
@@ -84,8 +90,16 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   names).
 
 ### Query / API
-- FastAPI 0.168 (Python 3.12) — 16 routers (12 scenarios A–L + objects +
-  ops + auth + health). SSE for chat / 8D; the other scenarios are JSON.
+- FastAPI 0.168 (Python 3.12) — 19 routers (12 scenarios A–L + objects +
+  ops + auth + health + cq / metrics / rules). SSE for chat / 8D; the other
+  scenarios are JSON.
+- Competency questions, the metric store and ontology rules (ADR-014) share
+  one core — a named, registry-checked, read-only query. A CQ is verified
+  in two stages (ontology: static; data: run and held against an
+  expectation); a metric is a parameterised definition the chat agent finds
+  with `metric_search` and runs with `metric_run`; a rule is declared once
+  and rendered as openCypher (executed), SPARQL (for a virtual graph) and
+  SHACL (`ontology/shapes.ttl`).
 - Chat is multi-turn without server state: the web sends the completed
   turns as `history`; the agent replays ≤ 6 pairs as text and
   guardrail-checks the replayed questions. ADR-012.
@@ -96,7 +110,8 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   - 22-class **label allowlist** (`api/routers/objects.py`) — Cypher
     can't parameterize labels, so any user-provided label is validated
     against `_ALLOWED_LABELS`.
-  - **Read-only Cypher deny-list** (`api/routers/chat.py:_tool_neptune`)
+  - **Read-only Cypher deny-list** (`api/services/cypher_guard.py`, used
+    by the chat tool and by every saved query)
     — regex blocks CREATE / DELETE / DETACH DELETE / SET / REMOVE /
     MERGE / DROP / FOREACH / LOAD CSV / CALL db./dbms./apoc.write, on the
     raw text and a comment-/backtick-normalised copy; `LIMIT` clamped to
@@ -298,6 +313,9 @@ See [`docs/decisions/`](decisions/) for full ADRs. Headlines:
   text, guardrail-screened (v0.7.0)
 - **ADR-013** — Chat progress streaming: a note before each tool call,
   rendered as live steps (v0.7.1)
+- **ADR-014** — Competency questions, a metric store and ontology rules as
+  saved read-only queries; definitions on Aurora; rules rendered as Cypher,
+  SPARQL and SHACL; entry classes indexed for search
 
 ## Operations
 

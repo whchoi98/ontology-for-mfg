@@ -16,9 +16,12 @@ import pytest
 from pydantic import BaseModel
 
 from api.routers.chat import ChatRequest
+from api.routers.cq import CommentRequest, StatusRequest, SuggestRequest
 from api.routers.insights import InsightsRequest
 from api.routers.search import SearchRequest
 from api.routers.spec_match import SpecRequest
+from api.services.cq import CqInput
+from api.services.metrics import MetricInput
 
 LIMITS_TS = Path(__file__).resolve().parents[2] / "web" / "lib" / "input-limits.ts"
 
@@ -28,6 +31,14 @@ CONTRACT: dict[str, tuple[type[BaseModel], str]] = {
     "SEARCH_QUERY_MAX": (SearchRequest, "q"),
     "INSIGHTS_QUESTION_MAX": (InsightsRequest, "question"),
     "SPEC_REQUIREMENTS_MAX": (SpecRequest, "requirements"),
+    "CQ_QUESTION_MAX": (CqInput, "question"),
+    "CQ_CYPHER_MAX": (CqInput, "cypher"),
+    "CQ_COMMENT_MAX": (CommentRequest, "text"),
+    "CQ_NOTE_MAX": (StatusRequest, "note"),
+    "METRIC_NAME_MAX": (MetricInput, "name"),
+    "METRIC_DESCRIPTION_MAX": (MetricInput, "description"),
+    "METRIC_UNIT_MAX": (MetricInput, "unit"),
+    "METRIC_CYPHER_MAX": (MetricInput, "cypher"),
 }
 
 
@@ -55,3 +66,8 @@ def test_web_limit_matches_api_max_length(constant: str) -> None:
 def test_every_web_limit_is_covered() -> None:
     """A constant added to input-limits.ts must be tied to an API field here."""
     assert set(_web_limits()) == set(CONTRACT)
+
+
+def test_the_suggestion_takes_a_question_as_long_as_a_stored_one() -> None:
+    """The /cq page sends the same textarea to `/cq/suggest` and to `/cq`."""
+    assert _api_max_length(SuggestRequest, "question") == _api_max_length(CqInput, "question")

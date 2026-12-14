@@ -1,4 +1,4 @@
-"""OpenSearch Serverless index seeder for components (Scenario A search / D spec-match).
+"""OpenSearch Serverless index seeder — one document per node of every *entry class*.
 
 Index name: `mfg-search` (collection: `ontology-mfg-dev`; override with
 OPENSEARCH_INDEX). Document `_source` shape — the contract read by
@@ -7,11 +7,22 @@ so `_source.id` wins and carries the application id):
 
     { id, label, name, category, standards[], substances[], text, embedding[1024] }
 
+Entry classes are the `NodeSpec(entry=True)` labels of `ontology/registry.py` (15 of
+22): the classes a question names and a traversal starts from. Indexing them by name is
+what lets the chat agent turn "BlueOcean 협력사" or "폴란드행 lane" into a node id and
+start its Cypher there, instead of scanning a class. Components keep the richer document
+(`category`, `standards`, `substances`) that Scenario A search and D spec-match read —
+those two filter on `label: Component`. The other classes carry `id`, `label`, `name`
+and `text`.
+
 AOSS VECTORSEARCH collections don't accept caller-chosen `_id`s, so documents
 are auto-id'd and a *full load recreates the index* (delete → create →
 `_bulk`) — re-running never duplicates documents. Embeddings come from
 `data.embedding` (same model / dimension as the API's query embedding);
 `--no-embed` indexes BM25-only documents (KNN then returns nothing).
+`--labels Component` (or `MFG_SEARCH_LABELS=Component`) rebuilds the
+component-only index an API build from before the entry classes expects — the
+step to take before rolling the API back past them.
 
 The Bedrock Knowledge Base for unstructured RAG (sample sheets, 8D PDFs) is not
 created by CloudFormation — AIStack only provisions its role and AOSS access
@@ -28,6 +39,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from data.embedding import EMBED_DIM, embed_documents, make_embedder
+from ontology import registry as reg
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 DEFAULT_INDEX = os.environ.get("OPENSEARCH_INDEX", "mfg-search")
@@ -110,6 +122,38 @@ def document_for_component(
     }
 
 
+def _display_name(label: str, rec: dict, node_id: str) -> str:
+    if label == "TradeLane":  # a lane has no name of its own
+        return f"{rec.get('origin_region', '?')} to {rec.get('dest_region', '?')} {rec.get('mode', '')}".strip()
+    return str(rec.get("name") or rec.get("title") or node_id)
+
+
+def document_for_node(spec: reg.NodeSpec, rec: dict) -> dict | None:
+    """Search document for a node of any entry class other than Component.
+
+    `text` is what BM25 and the embedding see: the class name in Korean and English, the
+    id, the display name, and the record's own descriptive values. Foreign keys are left
+    out — "AMZN-PLANT-001" should find the plant, not every incident that happened there.
+    """
+    node_id = rec.get(spec.id_field)
+    if not node_id:
+        return None
+    node_id = str(node_id)
+    name = _display_name(spec.label, rec, node_id)
+    words: list[str] = [spec.ko, spec.label, node_id, name]
+    for key, value in rec.items():
+        if key == spec.id_field or key.endswith(("_id", "_ids")):
+            continue
+        if isinstance(value, str) and value and value != name:
+            words.append(value)
+        elif isinstance(value, bool):
+            if value:
+                words.append(key)  # e.g. rohs_restricted, reach_svhc
+        elif isinstance(value, list):
+            words.extend(v for v in value if isinstance(v, str))
+    return {"id": node_id, "label": spec.label, "name": name, "text": " ".join(words)}
+
+
 def _iter_ndjson(path: Path) -> Iterable[dict]:
     if not path.exists():
         return
@@ -123,13 +167,31 @@ def build_documents(
     *,
     embed: Callable[[str], list[float]] | None = None,
     workers: int = 8,
+    labels: Iterable[str] | None = None,
 ) -> list[dict]:
-    """Component documents; with `embed`, each gets an `embedding` vector."""
+    """One document per node of each entry class (`labels` narrows it); with `embed`,
+    each gets an `embedding` vector. Components come first, in file order."""
+    from data.load_graph import load_records
+
+    wanted = list(labels) if labels is not None else reg.entry_labels()
+    unknown = sorted(set(wanted) - set(reg.entry_labels()))
+    if unknown:
+        raise ValueError(f"not entry classes: {unknown}")
+    records = load_records(Path(output_dir))
     titles, names = _reference_titles()
-    docs = [
-        document_for_component(c, standard_titles=titles, substance_names=names)
-        for c in _iter_ndjson(Path(output_dir) / "components.ndjson")
-    ]
+    docs: list[dict] = []
+    for spec in sorted(reg.NODES, key=lambda n: n.label != "Component"):
+        if spec.label not in wanted:
+            continue
+        for rec in records.get(spec.label) or []:
+            if spec.label == "Component":
+                docs.append(
+                    document_for_component(rec, standard_titles=titles, substance_names=names)
+                )
+            else:
+                doc = document_for_node(spec, rec)
+                if doc is not None:
+                    docs.append(doc)
     if embed is not None and docs:
         for doc, vec in zip(
             docs, embed_documents([d["text"] for d in docs], embed, workers=workers), strict=False
@@ -194,7 +256,7 @@ def make_client(host: str, region: str):
     )
 
 
-def index_components(
+def index_documents(
     *,
     host: str = "",
     region: str = "ap-northeast-2",
@@ -205,12 +267,20 @@ def index_components(
     workers: int = 8,
     client=None,
     embed_fn: Callable[[str], list[float]] | None = None,
+    labels: Iterable[str] | None = None,
 ) -> int:
-    """Full load: (re)create the index, embed every component, bulk-index."""
+    """Full load: (re)create the index, embed every entry-class node (or only the
+    `labels` named), bulk-index. Nothing is deleted before the documents are built."""
     if embed and embed_fn is None:
         embed_fn = make_embedder(region=region)
-    docs = build_documents(output_dir, embed=embed_fn if embed else None, workers=workers)
-    if not docs:
+    wanted = list(labels) if labels is not None else None
+    docs = build_documents(
+        output_dir, embed=embed_fn if embed else None, workers=workers, labels=wanted
+    )
+    if not docs or (
+        (wanted is None or "Component" in wanted)
+        and not any(d["label"] == "Component" for d in docs)
+    ):
         raise SystemExit(f"no components in {output_dir} — run `make data` first")
     client = client or make_client(host, region)
     if recreate:
@@ -231,10 +301,16 @@ def main(argv: list[str] | None = None) -> None:
         help="append without recreating the index (duplicates docs on re-run)",
     )
     p.add_argument("--workers", type=int, default=8)
+    p.add_argument(
+        "--labels",
+        default=os.environ.get("MFG_SEARCH_LABELS", ""),
+        help="comma-separated entry classes to index (default: all of them)",
+    )
     args = p.parse_args(argv)
     if not args.host:
         raise SystemExit("Set OPENSEARCH_HOST or pass --host")
-    n = index_components(
+    labels = [name.strip() for name in args.labels.split(",") if name.strip()] or None
+    n = index_documents(
         host=args.host,
         region=args.region,
         index_name=args.index,
@@ -242,10 +318,11 @@ def main(argv: list[str] | None = None) -> None:
         embed=not args.no_embed,
         recreate=not args.keep_index,
         workers=args.workers,
+        labels=labels,
     )
     print(
-        f"indexed {n} components into {args.index}"
-        + ("" if args.no_embed else " (with embeddings)")
+        f"indexed {n} documents ({len(labels or reg.entry_labels())} entry classes)"
+        f" into {args.index}" + ("" if args.no_embed else " (with embeddings)")
     )
 
 

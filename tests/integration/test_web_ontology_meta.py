@@ -84,3 +84,10 @@ def test_relations_are_the_registry_rules(source: str) -> None:
     web = _relations(source)
     assert len(web) == len(set(web)), "duplicate relation in ontology-meta.ts"
     assert set(web) == {(e.src, e.rel, e.dst) for e in reg.EDGES}
+
+
+def test_korean_class_names_match_the_registry(source: str) -> None:
+    """`NodeSpec.ko` is what the API returns (CQ coverage, suggestions, the search
+    index text); the web labels the same class from this file. They must agree."""
+    web = dict(re.findall(r'\{ label: "(\w+)",\s+ko: "([^"]+)"', source))
+    assert web == {n.label: n.ko for n in reg.NODES}

@@ -33,4 +33,7 @@ asyncio_mode = "strict"
 filterwarnings = [
     "ignore::DeprecationWarning:requests_aws4auth.*",
     "ignore::DeprecationWarning:fastapi.*",
+    # rdflib 7's SPARQL parser still uses pyparsing's camelCase API (tests/ontology/test_rules.py)
+    "ignore::DeprecationWarning:rdflib.plugins.sparql.*",
+    "ignore::DeprecationWarning:pyparsing.*",
 ]

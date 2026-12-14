@@ -30,12 +30,17 @@ def bypass_auth(request):
 
 @pytest.fixture(autouse=True)
 def pass_guardrail(request):
-    """Unit suites never call Bedrock: stub the agent's guardrail check as a pass.
-    Tests that exercise guardrail behaviour patch `api.services.agent.check_guardrail`
+    """Unit suites never call Bedrock: stub the guardrail check as a pass where it is
+    used (the agent, the CQ suggestion). Tests that exercise guardrail behaviour patch
+    `api.services.agent.check_guardrail` / `api.services.cq_suggest.check_guardrail`
     themselves (an inner patch wins)."""
     from api.services.guardrails import GuardrailVerdict
 
-    with patch("api.services.agent.check_guardrail", return_value=GuardrailVerdict(blocked=False)):
+    passed = GuardrailVerdict(blocked=False)
+    with (
+        patch("api.services.agent.check_guardrail", return_value=passed),
+        patch("api.services.cq_suggest.check_guardrail", return_value=passed),
+    ):
         yield
 
 
@@ -49,3 +54,16 @@ def fake_aws_credentials(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_SESSION_TOKEN", "testing")
+
+
+@pytest.fixture(autouse=True)
+def fresh_doc_store(monkeypatch):
+    """Each test starts on an empty in-memory document store (competency questions,
+    metrics): no database is configured, and nothing one test saved reaches the next."""
+    from api.services import store
+
+    monkeypatch.delenv("MFG_STORE_DSN", raising=False)
+    monkeypatch.setattr(store.settings, "aurora_secret_arn", "", raising=False)
+    store.reset_store()
+    yield
+    store.reset_store()

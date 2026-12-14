@@ -6,7 +6,7 @@ import {
   Home, Search, MessageSquare, BarChart3, FileSearch, ShieldCheck,
   ArrowLeftRight, Wallet, Truck, TrendingUp, ClipboardList, Leaf,
   Activity, GitBranch, BookOpen, Database, Brain, ListTree,
-  ClipboardCheck, Code2, type LucideIcon,
+  ClipboardCheck, Code2, CircleHelp, Gauge, Scale, type LucideIcon,
 } from 'lucide-react';
 
 import { CLASSES } from '@/lib/ontology-meta';
@@ -46,6 +46,9 @@ const SECTIONS: Section[] = [
     title: '온톨로지',
     items: [
       { href: '/schema',     icon: GitBranch,      label: '온톨로지 스키마' },
+      { href: '/cq',         icon: CircleHelp,     label: '역량 질문 (CQ)' },
+      { href: '/metrics',    icon: Gauge,          label: '지표 저장소' },
+      { href: '/rules',      icon: Scale,          label: '규칙 검증' },
       { href: '/standards',  icon: BookOpen,       label: '표준 매핑' },
       { href: '/validation', icon: ClipboardCheck, label: '검증 리포트' },
       { href: '/codegraph',  icon: Code2,          label: '코드 지식 그래프' },

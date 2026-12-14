@@ -14,6 +14,22 @@ jobs:
   api:
     name: api · pytest (python 3.12)
     runs-on: ubuntu-latest
+    # The document store (competency questions, metrics) is tested on the engine it runs
+    # on: same major as the Aurora cluster in infra-cdk/lib/data-stack.ts. The password is
+    # for this throwaway container only.
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: mfg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mfg"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -22,6 +38,8 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pytest -v
+        env:
+          MFG_TEST_PG_DSN: postgresql://postgres:ci-only@localhost:5432/mfg
       # requirements.txt pulls in api/ + loader/requirements.txt — the exact pins the images ship.
       - run: pip-audit -r requirements.txt --progress-spinner off
       - run: ruff check .

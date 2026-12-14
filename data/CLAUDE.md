@@ -14,7 +14,7 @@ data/
 ├── reference.py              Region / Standard / Regulation / Substance nodes from public/
 ├── embedding.py              Document embeddings for mfg-search (Titan v2, 1024-d)
 ├── load_graph.py             Registry-driven Neptune loader (build → UNWIND/MERGE batches)
-├── load_search.py            Recreate + seed the OpenSearch Serverless mfg-search index
+├── load_search.py            Recreate + seed the OpenSearch Serverless mfg-search index (one document per node of the 15 entry classes)
 ├── public/                   Real-world standards subsets (frozen)
 │   ├── jedec.py              JESD22 / MO-220 / JESD51
 │   ├── ipc.py                IPC-A-610 acceptance criteria
@@ -70,6 +70,9 @@ reproducibility.
 ⚠️ **VPC-internal only** — Neptune sits in private subnets, OpenSearch
 Serverless is data-access-policy gated. Run from the one-shot ECS loader
 task (`loader/run.sh`), a bastion inside the VPC, or via SSM port-forward.
+The task runs schema → graph → search by default; `"command": ["search"]`
+as the container override rebuilds the index and leaves the graph alone
+(`docs/runbooks/data-load.md` → Loader task).
 
 ```bash
 NEPTUNE_ENDPOINT=https://...neptune.amazonaws.com:8182
@@ -79,7 +82,7 @@ AWS_REGION=ap-northeast-2
 make load                     # schema + graph + search
 make load-schema              # ontology/schema.ttl → Neptune (named-graph replace)
 make load-graph               # data.load_graph --reset: wipe registry labels, load nodes + edges
-make load-search              # recreate mfg-search index, embed + _bulk components
+make load-search              # recreate mfg-search index, embed + _bulk 4,370 documents (15 entry classes)
 ```
 
 `load_graph.py` flags: `--reset`, `--dry-run`, `--nodes-only`,
@@ -87,6 +90,13 @@ make load-search              # recreate mfg-search index, embed + _bulk compone
 deprecated no-op (every registry edge is loaded by default).
 `load_search.py` flags: `--no-embed` (BM25-only — KNN then returns
 nothing), `--keep-index` (append; duplicates docs on re-run).
+What is indexed follows `NodeSpec(entry=True)` in the registry: components
+keep their richer document (`category`, `standards`, `substances`), the
+other entry classes carry `id`, `label`, `name` and a `text` made of the
+class name (Korean + English), the id, the name and the record's own
+descriptive values — foreign keys are left out. `load_graph.generated_records()`
+builds the same records in memory (no files) for the API's rule fallback
+and the tests.
 
 See [`docs/runbooks/data-load.md`](../docs/runbooks/data-load.md) for the
 full procedure with verify queries.

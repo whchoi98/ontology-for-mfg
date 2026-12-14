@@ -11,3 +11,20 @@ export const SEARCH_QUERY_MAX = 500;
 export const INSIGHTS_QUESTION_MAX = 1000;
 /** `SpecRequest.requirements` — api/routers/spec_match.py. */
 export const SPEC_REQUIREMENTS_MAX = 2000;
+
+/** `CqInput.question` — api/services/cq.py (`SuggestRequest.question` has the same bound). */
+export const CQ_QUESTION_MAX = 500;
+/** `CqInput.cypher` — api/services/cq.py. */
+export const CQ_CYPHER_MAX = 4000;
+/** `CommentRequest.text` — api/routers/cq.py. */
+export const CQ_COMMENT_MAX = 1000;
+/** `StatusRequest.note` — api/routers/cq.py. */
+export const CQ_NOTE_MAX = 300;
+/** `MetricInput.name` — api/services/metrics.py. */
+export const METRIC_NAME_MAX = 80;
+/** `MetricInput.description` — api/services/metrics.py. */
+export const METRIC_DESCRIPTION_MAX = 500;
+/** `MetricInput.unit` — api/services/metrics.py. */
+export const METRIC_UNIT_MAX = 40;
+/** `MetricInput.cypher` — api/services/metrics.py. */
+export const METRIC_CYPHER_MAX = 4000;

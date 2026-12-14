@@ -74,21 +74,21 @@ def _fake_embed(text: str) -> list[float]:
 
 def test_full_load_recreates_index_and_is_idempotent(dataset_dir):
     client = _FakeAOSS()
-    n1 = ls.index_components(
+    n1 = ls.index_documents(
         index_name="mfg-search",
         output_dir=dataset_dir,
         client=client,
         embed_fn=_fake_embed,
         workers=1,
     )
-    n2 = ls.index_components(
+    n2 = ls.index_documents(
         index_name="mfg-search",
         output_dir=dataset_dir,
         client=client,
         embed_fn=_fake_embed,
         workers=1,
     )
-    assert n1 == n2 == 2958
+    assert n1 == n2 == 4370  # 2,958 components + the other 14 entry classes
     ops = [e[0] for e in client.log]
     # delete → create precede each load's bulk calls: the second run replaces the first
     assert ops[0:2] == ["delete", "create"]
@@ -99,7 +99,7 @@ def test_full_load_recreates_index_and_is_idempotent(dataset_dir):
 
 def test_documents_carry_app_id_and_embedding(dataset_dir):
     client = _FakeAOSS()
-    ls.index_components(output_dir=dataset_dir, client=client, embed_fn=_fake_embed, workers=2)
+    ls.index_documents(output_dir=dataset_dir, client=client, embed_fn=_fake_embed, workers=2)
     doc = client.docs[0]
     assert doc["id"].startswith("AMZN-CMP-")  # app id in _source (search router reads it)
     assert doc["label"] == "Component"
@@ -114,13 +114,13 @@ def test_no_embed_mode_skips_bedrock(dataset_dir):
     def _forbidden(_):
         raise AssertionError("embedding called with embed=False")
 
-    ls.index_components(output_dir=dataset_dir, client=client, embed=False, embed_fn=_forbidden)
+    ls.index_documents(output_dir=dataset_dir, client=client, embed=False, embed_fn=_forbidden)
     assert "embedding" not in client.docs[0]
 
 
 def test_keep_index_appends_without_recreate(dataset_dir):
     client = _FakeAOSS()
-    ls.index_components(output_dir=dataset_dir, client=client, embed=False, recreate=False)
+    ls.index_documents(output_dir=dataset_dir, client=client, embed=False, recreate=False)
     assert [e[0] for e in client.log if e[0] != "bulk"] == []
 
 
@@ -178,3 +178,98 @@ def test_make_embedder_validates_dimension():
 def test_embed_documents_preserves_order():
     out = emb.embed_documents(["a", "bb", "ccc"], lambda t: [float(len(t))], workers=3)
     assert out == [[1.0], [2.0], [3.0]]
+
+
+# ───────────── entry classes: every class a traversal can start from ─────────────
+
+
+def test_every_entry_class_is_indexed_and_no_other(dataset_dir):
+    from collections import Counter
+
+    from data.load_graph import build_graph
+    from ontology import registry as reg
+
+    docs = ls.build_documents(dataset_dir)
+    by_label = Counter(d["label"] for d in docs)
+    assert set(by_label) == set(reg.entry_labels())
+    # One document per node of each entry class — nothing dropped, nothing doubled.
+    counts = build_graph(dataset_dir).node_counts()
+    assert dict(by_label) == {label: counts[label] for label in reg.entry_labels()}
+    assert len({(d["label"], d["id"]) for d in docs}) == len(docs)
+    assert docs[0]["label"] == "Component"  # components first, in file order
+
+
+def test_a_node_document_is_found_by_class_name_id_and_name():
+    from ontology import registry as reg
+
+    doc = ls.document_for_node(
+        reg.node_spec("Supplier"),
+        {"id": "AMZN-SUP1-001", "name": "BlueOcean Industries 1", "tier": 1, "region": "KR"},
+    )
+    assert doc == {
+        "id": "AMZN-SUP1-001",
+        "label": "Supplier",
+        "name": "BlueOcean Industries 1",
+        "text": "1차 협력사 Supplier AMZN-SUP1-001 BlueOcean Industries 1 KR",
+    }
+
+
+def test_foreign_keys_stay_out_of_the_text_and_lanes_get_a_name():
+    from ontology import registry as reg
+
+    incident = ls.document_for_node(
+        reg.node_spec("QualityIncident"),
+        {
+            "id": "INC-2026-0412",
+            "title": "BGA solder ball crack",
+            "component_id": "AMZN-CMP-DIS-00001",
+            "plant_id": "AMZN-PLANT-001",
+            "severity": "CRITICAL",
+        },
+    )
+    assert incident["name"] == "BGA solder ball crack"
+    assert "AMZN-PLANT-001" not in incident["text"] and "CRITICAL" in incident["text"]
+
+    lane = ls.document_for_node(
+        reg.node_spec("TradeLane"),
+        {"id": "AMZN-LANE-0001", "origin_region": "CN", "dest_region": "PL", "mode": "RAIL",
+         "transit_days": 18, "regulations": ["CBAM"]},  # fmt: skip
+    )
+    assert lane["name"] == "CN to PL RAIL" and "CBAM" in lane["text"]
+
+    substance = ls.document_for_node(
+        reg.node_spec("Substance"),
+        {"cas_id": "117-81-7", "name": "DEHP", "rohs_restricted": True, "reach_svhc": False},
+    )
+    assert substance["id"] == "117-81-7"  # a Substance's id is its CAS number
+    assert "rohs_restricted" in substance["text"] and "reach_svhc" not in substance["text"]
+    assert ls.document_for_node(reg.node_spec("Supplier"), {"name": "no id"}) is None
+
+
+def test_a_components_only_index_can_be_rebuilt_for_an_api_from_before_the_entry_classes(
+    dataset_dir, monkeypatch, capsys
+):
+    client = _FakeAOSS()
+    monkeypatch.setattr(ls, "make_client", lambda host, region: client)
+    monkeypatch.setenv("MFG_SEARCH_LABELS", "Component")
+    ls.main(["--host", "search.invalid", "--output-dir", str(dataset_dir), "--no-embed"])
+    assert len(client.docs) == 2958 and {d["label"] for d in client.docs} == {"Component"}
+    assert "indexed 2958 documents (1 entry classes)" in capsys.readouterr().out
+
+
+def test_a_class_that_is_not_an_entry_class_stops_the_load_before_the_index_is_touched(
+    dataset_dir,
+):
+    client = _FakeAOSS()
+    with pytest.raises(ValueError, match="not entry classes"):
+        ls.index_documents(
+            output_dir=dataset_dir, client=client, embed=False, labels=["Component", "Telemetry"]
+        )
+    assert client.log == []
+
+
+def test_build_documents_can_be_narrowed_and_refuses_a_non_entry_class(dataset_dir):
+    docs = ls.build_documents(dataset_dir, labels=["Plant", "Region"])
+    assert {d["label"] for d in docs} == {"Plant", "Region"}
+    with pytest.raises(ValueError, match="not entry classes"):
+        ls.build_documents(dataset_dir, labels=["Telemetry"])

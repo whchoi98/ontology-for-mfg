@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import re
 from typing import Literal
 
 from fastapi import APIRouter, Body
@@ -13,16 +11,29 @@ from sse_starlette.sse import EventSourceResponse
 
 from api.routers.compliance import evaluate_component
 from api.schemas.sse import as_event
+from api.services import metrics as metric_store
 from api.services.agent import AgentRunner
+from api.services.cypher_guard import MAX_ROWS as _NEPTUNE_MAX_ROWS
+from api.services.cypher_guard import RESULT_MAX_BYTES as _TOOL_RESULT_MAX_BYTES
+from api.services.cypher_guard import blocked_clause as _blocked_clause
+from api.services.cypher_guard import cap_rows as _cap_rows
+from api.services.cypher_guard import strip_comments as _strip_cypher_comments
+from api.services.cypher_guard import truncate_rows as _truncate_rows
 from api.services.followups import generate as generate_followups
 from api.services.kb import retrieve_kb
 from api.services.memory import save_fact
 from api.services.neptune import get_neptune
 from api.services.search import get_search
+from api.services.store import NotFound, StoreUnavailable
 from ontology import registry
 
 router = APIRouter(tags=["chat"])
 log = logging.getLogger("mfg.chat")
+
+
+# Classes a traversal may start from — indexed by name in mfg-search (registry `entry`).
+_ENTRY_LABELS = registry.entry_labels()
+_LEAF_LABELS = [n.label for n in registry.NODES if not n.entry]
 
 
 class ChatTurn(BaseModel):
@@ -53,7 +64,11 @@ def _tool_search(_name: str, args: dict) -> dict:
         top_n = max(1, min(int(args.get("top_n") or 5), 10))
     except (TypeError, ValueError):
         top_n = 5
-    hits = get_search().hybrid_search(args.get("q", ""), top_n=top_n)
+    # An entry class narrows the search to nodes a traversal can start from. Anything
+    # that is not one of them is dropped rather than sent on as a filter value.
+    label = args.get("label")
+    labels = [label] if label in _ENTRY_LABELS else None
+    hits = get_search().hybrid_search(args.get("q", ""), top_n=top_n, labels=labels)
     out = []
     for h in hits:
         src = h.get("_source") or {}
@@ -69,127 +84,9 @@ def _tool_search(_name: str, args: dict) -> dict:
     return {"hits": out}
 
 
-# Deterministic deny-list of Cypher write/destructive clauses + dangerous
-# procedure namespaces. Defense-in-depth against LLM prompt-injection — the
-# system prompt and Bedrock Guardrails are probabilistic; this is not.
-# `\b` word boundaries + IGNORECASE catch case mixing; the COMPILE constants
-# keep the hot-path cheap. `_tool_neptune` also runs it over a comment- and
-# backtick-stripped copy so LOAD/**/CSV or CALL `db`.x() can't split a
-# multi-word clause.
-_CYPHER_WRITE_PATTERN = re.compile(
-    r"\b("
-    r"CREATE|DELETE|DETACH\s+DELETE|SET|REMOVE|MERGE|DROP|"
-    r"FOREACH|LOAD\s+CSV|USING\s+PERIODIC\s+COMMIT|"
-    r"CALL\s+db\.|CALL\s+dbms\.|CALL\s+apoc\.(?!coll|convert|map|meta|text|util)"
-    r")\b",
-    re.IGNORECASE,
-)
-
-
-# Cost cap for LLM-generated reads. `MATCH (t:Telemetry) RETURN t` would
-# otherwise pull thousands of nodes into the Bedrock toolResult (next-turn
-# ValidationException / context blow-up) and the SSE tool_result event.
-_NEPTUNE_MAX_ROWS = 100
-_TOOL_RESULT_MAX_BYTES = 32_000
-_TRAILING_LIMIT = re.compile(
-    r"\bLIMIT\s+(\d+|\$[A-Za-z_][A-Za-z0-9_]*)\s*$",
-    re.IGNORECASE,
-)
-
-
-def _strip_cypher_comments(cypher: str, *, drop_backticks: bool = False) -> str:
-    """Replace `//` and `/* */` comments with a space, honouring string
-    literals and backtick identifiers.
-
-    Cypher treats comments as whitespace, so `LOAD/**/CSV` or
-    `CALL/**/db.labels()` execute but slip past a whitespace-only regex. The deny-list
-    therefore also runs on this normalised form (with backticks dropped so
-    `` CALL `db`.labels() `` normalises to `CALL db.labels()`). String
-    contents are kept verbatim — a keyword inside a literal stays visible
-    (false positive at worst, never a false negative).
-    """
-    out: list[str] = []
-    i, n = 0, len(cypher)
-    quote: str | None = None
-    while i < n:
-        ch = cypher[i]
-        if quote:
-            if ch == "\\" and quote != "`" and i + 1 < n:
-                out.append(cypher[i : i + 2])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-                if ch == "`" and drop_backticks:
-                    i += 1
-                    continue
-            out.append(ch)
-            i += 1
-            continue
-        if ch in ("'", '"', "`"):
-            quote = ch
-            if not (ch == "`" and drop_backticks):
-                out.append(ch)
-            i += 1
-            continue
-        if cypher.startswith("//", i):
-            j = cypher.find("\n", i)
-            i = n if j == -1 else j  # keep the newline itself
-            out.append(" ")
-            continue
-        if cypher.startswith("/*", i):
-            j = cypher.find("*/", i + 2)
-            i = n if j == -1 else j + 2
-            out.append(" ")
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-
-def _cap_rows(cypher: str) -> str:
-    """Append `LIMIT _NEPTUNE_MAX_ROWS` or clamp a larger trailing LIMIT.
-
-    Expects comment-free input (so the appended clause can't land inside a
-    trailing `//` comment). A trailing `LIMIT $param` is replaced by the
-    literal cap — the param may be reused elsewhere, so it isn't rewritten.
-    UNION / non-literal limits are still bounded by the post-hoc slice in
-    `_truncate_rows`.
-    """
-    q = cypher.rstrip().rstrip(";").rstrip()
-    m = _TRAILING_LIMIT.search(q)
-    if not m:
-        return f"{q}\nLIMIT {_NEPTUNE_MAX_ROWS}"
-    token = m.group(1)
-    if token.startswith("$") or int(token) > _NEPTUNE_MAX_ROWS:
-        return f"{q[:m.start(1)]}{_NEPTUNE_MAX_ROWS}{q[m.end(1):]}"
-    return q
-
-
-def _truncate_rows(rows: list) -> dict:
-    """Bound the tool result by row count and serialized size, with an
-    explicit marker so the model knows it is looking at a partial answer."""
-    total = len(rows)
-    kept: list = []
-    used = 0
-    truncated = total > _NEPTUNE_MAX_ROWS
-    for row in rows[:_NEPTUNE_MAX_ROWS]:
-        size = len(json.dumps(row, ensure_ascii=False, default=str).encode("utf-8")) + 1
-        if used + size > _TOOL_RESULT_MAX_BYTES:
-            truncated = True
-            break
-        kept.append(row)
-        used += size
-    out: dict = {"results": kept, "row_count": len(kept)}
-    if truncated:
-        out["truncated"] = True
-        out["rows_returned_by_db"] = total
-        out["note"] = (
-            f"결과가 {total}행 중 {len(kept)}행으로 잘렸습니다 "
-            f"(최대 {_NEPTUNE_MAX_ROWS}행 / {_TOOL_RESULT_MAX_BYTES // 1000}KB). "
-            "필요한 속성만 RETURN 하거나 집계(count/collect)·LIMIT 으로 범위를 좁혀 다시 질의하세요."
-        )
-    return out
+# The read-only gateway (deny-list, row cap, result bound) lives in
+# `api/services/cypher_guard.py` so that saved queries — competency questions,
+# metrics — go through exactly the checks the model's Cypher does.
 
 
 def _tool_neptune(_name: str, args: dict) -> dict:
@@ -205,15 +102,12 @@ def _tool_neptune(_name: str, args: dict) -> dict:
     cypher = (args.get("cypher") or "").strip()
     if not cypher:
         return {"error": "empty cypher"}
-    # Deny-list on the raw text AND on the comment/backtick-normalised form.
-    m = _CYPHER_WRITE_PATTERN.search(cypher) or _CYPHER_WRITE_PATTERN.search(
-        _strip_cypher_comments(cypher, drop_backticks=True)
-    )
-    if m:
-        log.warning("neptune tool blocked write clause %r in cypher=%r", m.group(0), cypher[:200])
+    clause = _blocked_clause(cypher)
+    if clause:
+        log.warning("neptune tool blocked write clause %r in cypher=%r", clause, cypher[:200])
         return {
             "error": "read-only mode: write/destructive Cypher rejected",
-            "blocked_clause": " ".join(m.group(0).upper().split()),
+            "blocked_clause": clause,
             "rejected_query": cypher[:200],
             "hint": "Re-issue using only MATCH / WITH / RETURN / UNWIND / OPTIONAL MATCH.",
         }
@@ -242,6 +136,42 @@ def _tool_compliance(_name: str, args: dict) -> dict:
     )
 
 
+def _tool_metric_search(_name: str, args: dict) -> dict:
+    """Stored metric definitions that fit a question (`api/services/metrics.py`)."""
+    try:
+        return {"metrics": metric_store.search_metrics(str(args.get("q") or ""))}
+    except StoreUnavailable:
+        log.warning("metric store unavailable for metric_search")
+        return {
+            "error": "metric store unavailable",
+            "hint": "Answer with neptune_query instead.",
+        }
+
+
+def _tool_metric_run(_name: str, args: dict) -> dict:
+    """Run a stored metric. The Cypher is the reviewed definition, never the model's:
+    the model supplies only the metric id and parameter values."""
+    metric_id = str(args.get("metric_id") or "").strip()
+    if not metric_id:
+        return {"error": "metric_id is required"}
+    params = args.get("params")
+    try:
+        return metric_store.run_metric(metric_id, params if isinstance(params, dict) else {})
+    except NotFound:
+        return {
+            "error": f"no metric with id {metric_id!r}",
+            "hint": "Call metric_search to list the metric ids that exist.",
+        }
+    except metric_store.InvalidDefinition as e:
+        return {"error": "invalid parameters", "problems": e.problems}
+    except StoreUnavailable:
+        log.warning("metric store unavailable for metric_run")
+        return {
+            "error": "metric store unavailable",
+            "hint": "Answer with neptune_query instead.",
+        }
+
+
 def _make_memory_tool(session_id: str):
     """memory_save bound to the *request's* session. The model never chooses
     the partition — a model-filled `session_id` (default "?") would collide
@@ -263,7 +193,9 @@ def _make_memory_tool(session_id: str):
 _STATIC_TOOLS = [
     (
         "search_semantic",
-        "Hybrid Korean+vector search over BOM/components/standards. Returns top-N hits.",
+        "Hybrid Korean+vector search over the nodes a graph traversal can start from "
+        "(components, suppliers, plants, lanes, standards, incidents, …). Returns top-N hits "
+        "as {id, name, label}; pass `label` to search one class only.",
         _tool_search,
         {
             "type": "object",
@@ -273,8 +205,52 @@ _STATIC_TOOLS = [
                     "description": "Korean or English natural-language query, ≥3 chars (e.g. 'AEC-Q100 BGA package')",
                 },
                 "top_n": {"type": "integer", "description": "max hits to return (default 5)"},
+                "label": {
+                    "type": "string",
+                    "enum": _ENTRY_LABELS,
+                    "description": "Optional: only nodes of this class (e.g. 'Supplier' to resolve a supplier name to its id)",
+                },
             },
             "required": ["q"],
+        },
+    ),
+    (
+        "metric_search",
+        "Find stored metric definitions (the metric store) that answer a KPI-style question — "
+        "delivery rate, price spread, single-source share, incidents by severity, carbon by scope, … "
+        "Returns [{id, name, description, unit, params}]. An empty `q` lists every metric.",
+        _tool_metric_search,
+        {
+            "type": "object",
+            "properties": {
+                "q": {
+                    "type": "string",
+                    "description": "What is being measured, in Korean or English (e.g. '협력사 납기 준수율')",
+                },
+            },
+            "required": ["q"],
+        },
+    ),
+    (
+        "metric_run",
+        "Run a stored metric by id with its parameters. The reviewed definition is executed "
+        "read-only; returns {status, unit, columns, rows}. `status: graph_unavailable` means "
+        "nothing was computed — say so, do not estimate.",
+        _tool_metric_run,
+        {
+            "type": "object",
+            "properties": {
+                "metric_id": {
+                    "type": "string",
+                    "description": "Metric id from metric_search (e.g. 'supplier_delivery')",
+                },
+                "params": {
+                    "type": "object",
+                    "description": "Values for the metric's declared params, keyed by name",
+                    "additionalProperties": True,
+                },
+            },
+            "required": ["metric_id"],
         },
     ),
     (
@@ -367,7 +343,14 @@ _SYSTEM_PROMPT_TEMPLATE = (
     "Domain: 가전 H&A / TV HE / 자동차 전장 VS / 부품 Innotek+Magna ePT JV. "
     "Always respond in Korean (technical English terms OK). "
     "When you need data:\n"
-    "  • Use `search_semantic(q)` for fuzzy concept search (e.g. '차량용 -40°C BGA').\n"
+    # Metric store first: a KPI the team has defined once must come out the same every
+    # time. Free-form Cypher is the fallback for what no stored metric covers.
+    "  • For a KPI or aggregate (rate, average, share, count by group), call "
+    "`metric_search(q)` first. If a stored metric fits, call `metric_run(metric_id, params)` "
+    "and report its figures with the metric's name and unit; only when none fits, explore "
+    "the graph yourself with `neptune_query`.\n"
+    "  • Use `search_semantic(q, label?)` for fuzzy concept search (e.g. '차량용 -40°C BGA') "
+    "and to turn a name into a node id — pass `label` when you know the class.\n"
     "  • Use `neptune_query(cypher, params)` for precise BOM/Supplier/Plant/Lane lookups — "
     "ALWAYS supply a complete openCypher string. **READ-ONLY ONLY**: only "
     "MATCH / OPTIONAL MATCH / WITH / RETURN / UNWIND. Never CREATE / DELETE / "
@@ -398,7 +381,13 @@ _SYSTEM_PROMPT_TEMPLATE = (
     + registry.schema_hint().replace("{", "{{").replace("}", "}}") + "\n"
     "Match nodes by their application id, e.g. `MATCH (c:Component {{id: $id}})` "
     "(a Substance's id is its CAS number). List-valued properties (standards, substances, "
-    "regulations) are stored comma-joined — use `split(c.standards, ',')`."
+    "regulations) are stored comma-joined — use `split(c.standards, ',')`.\n"
+    # Entry classes (registry `entry`): the graph grows mostly in its leaf classes, so a
+    # query that starts from an id stays fast while one that scans a leaf class does not.
+    "Start every traversal from a node you have an id for. Entry classes — the ones "
+    "`search_semantic` can resolve by name — are: " + ", ".join(_ENTRY_LABELS) + ". "
+    "Reach the other classes (" + ", ".join(_LEAF_LABELS) + ") by "
+    "following relationships from an entry node; do not scan them without an anchor."
 )
 
 

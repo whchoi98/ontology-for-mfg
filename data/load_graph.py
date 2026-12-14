@@ -103,6 +103,23 @@ def load_records(output_dir: Path = OUTPUT_DIR) -> dict[str, list[dict]]:
     return out
 
 
+def generated_records(seed: int = 42) -> dict[str, list[dict]]:
+    """label -> raw records straight from the generators, no files: what
+    `load_records` reads after `make data`, built in memory (about 2 s)."""
+    from data.reference import load_reference
+    from data.synthetic.pipeline import generate_dataset_records
+
+    generated = generate_dataset_records(seed=seed)
+    return {
+        spec.label: (
+            load_reference(spec.reference_key)
+            if spec.is_reference
+            else [m.model_dump(mode="json") for m in generated[spec.source]]
+        )
+        for spec in reg.NODES
+    }
+
+
 def record_id(spec: reg.NodeSpec, rec: dict) -> str | None:
     """Application id of a record. CarbonScope rows written before ids existed
     get the same deterministic id the schema assigns."""

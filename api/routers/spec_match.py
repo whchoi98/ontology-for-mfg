@@ -78,7 +78,9 @@ def _synthesize_candidates(requirements: str, top_n: int) -> list[dict]:
 def spec_match(req: SpecRequest = Body(...)) -> dict:
     candidates: list[dict] = []
     try:
-        hits = get_search().hybrid_search(req.requirements, top_n=req.top_n * 3)
+        hits = get_search().hybrid_search(
+            req.requirements, top_n=req.top_n * 3, labels=["Component"]
+        )
         if hits:
             docs = [
                 {"id": h["_id"], "text": h["_source"].get("text", ""), **h["_source"]} for h in hits
