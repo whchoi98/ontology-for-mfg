@@ -28,7 +28,7 @@ _BEDROCK_POOL = concurrent.futures.ThreadPoolExecutor(
 # Single-source-of-truth UI labels for Bedrock CRIP ids — a substring
 # in the model id maps to the chip label. When AWS rotates a model
 # version (Sonnet 4.6 → 4.7, etc.) update this table only.
-# "claude-haiku-4-5-20251001" → Haiku 4.5, "claude-sonnet-5-5" → Sonnet 5.5. Read from the id
+# "claude-haiku-5-5" → Haiku 5.5, "claude-haiku-4-5-20251001" → Haiku 4.5. Read from the id
 # so the chip can't go stale when the model is swapped (it once said "Sonnet 4.6").
 _CLAUDE_ID = re.compile(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?=$|[-:.])")
 

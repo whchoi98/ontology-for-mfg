@@ -107,6 +107,7 @@ def test_the_model_answer_is_checked_against_the_registry():
     assert kwargs["modelId"] == cs.settings.haiku_model
     assert kwargs["toolConfig"]["toolChoice"] == {"tool": {"name": "emit_mapping"}}
     assert set(kwargs["inferenceConfig"]) == {"maxTokens"}
+    assert kwargs["additionalModelRequestFields"] == {"thinking": {"type": "disabled"}}
 
 
 def test_a_write_is_never_offered_as_a_draft():

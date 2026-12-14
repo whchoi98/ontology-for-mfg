@@ -8,7 +8,7 @@ operations / ESG) into 12 agentic-AI scenarios surfaced through a
 dark-theme Next.js dashboard. The engine layer combines Amazon Neptune
 (openCypher knowledge graph), Amazon OpenSearch Serverless (hybrid
 BM25 + k-NN search), and Amazon Bedrock (Claude Sonnet 5.5 for the chat
-agent, Haiku 4.5 for 8D / follow-ups, Haiku 5.5 for community labelling, Bedrock
+agent, Haiku 5.5 for 8D / follow-ups / CQ suggestions and community labelling, Bedrock
 Guardrails on chat input + output). Everything runs on ECS Fargate
 ARM64 behind a Cognito-protected CloudFront distribution at
 `https://mfg-ontology.whchoi.net`.
@@ -72,14 +72,14 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   `stop: guardrail_intervened`) and on the full answer after streaming.
   Detect-mode topics are logged, failures fail open with a `log` event
   (ADR-011).
-- `api/services/followups.py` — Haiku 4.5 per-turn follow-up question
+- `api/services/followups.py` — Haiku 5.5 per-turn follow-up question
   generator. 300 tokens, bounded to 5s, persona-tuned (KPI tone map for each
   of buyer / engineer / quality / scm / plant). Failures degrade to `[]`.
 - `api/aws_clients.py` — cached boto3 factories; Bedrock clients use a
   botocore `Config` (connect 5s / read 30s / standard retries ×2) under the
   25s in-process budget (ADR-003).
-- `api/services/eight_d_writer.py` — Haiku 4.5 tool-use 8D draft
-  (8 required string fields), `maxTokens=1500`. ADR-001 explains model
+- `api/services/eight_d_writer.py` — Haiku 5.5 tool-use 8D draft
+  (8 required string fields), `maxTokens=3000`. ADR-001 explains model
   choice.
 - `api/services/search.py` — hybrid BM25 + KNN with RRF fusion in
   Python (AOSS doesn't ship the search-pipeline module).
@@ -234,7 +234,7 @@ ARM64 behind a Cognito-protected CloudFront distribution at
             ┌────────┐  ┌──────────┐  ┌────────────┐
             │Neptune │  │ AOSS     │  │  Bedrock   │
             │ open-  │  │ BM25+KNN │  │ Sonnet 5.5 │
-            │ Cypher │  │ Korean   │  │ Haiku 4.5  │
+            │ Cypher │  │ Korean   │  │ Haiku 5.5  │
             │ 22 cls │  │ Nori     │  │ KB · GR    │
             └────┬───┘  └────┬─────┘  └─────┬──────┘
                  │           │              │
@@ -278,8 +278,9 @@ User → CloudFront → ALB → API → (Neptune ∪ AOSS ∪ Bedrock) → SSE �
 | Use case | Model id | Why |
 |----------|----------|-----|
 | `/api/chat` (B) — `AgentRunner` tool-use orchestrator (also Manny) | `global.anthropic.claude-sonnet-5-5` (effort `low`) | Long-form Korean reasoning + multi-round tool calls; global profile only |
-| `/api/eight-d` writer (J) | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | Schema-enforced 8 string fields; 2.5–3× faster than Sonnet (ADR-001) |
-| `/api/chat` follow-up chips | `global.anthropic.claude-haiku-4-5-20251001-v1:0` | 300-token single shot, 5s budget |
+| `/api/eight-d` writer (J) | `global.anthropic.claude-haiku-5-5` (thinking off) | Schema-enforced 8 string fields in 8–11 s, `maxTokens` 3000 (ADR-001) |
+| `/api/chat` follow-up chips | `global.anthropic.claude-haiku-5-5` (thinking off) | 300-token single shot (~1 s), 5s budget |
+| `/api/cq/suggest` | `global.anthropic.claude-haiku-5-5` (thinking off) | One forced tool call (~2 s), 20s budget; the rule-based route otherwise |
 | Chat input / output screening | Bedrock Guardrail `356xcbgyqcpq` (STANDARD, `apac.guardrail.v1:0`) | Korean-capable tier (ADR-011) |
 | `scripts/label_communities.py` | `global.anthropic.claude-haiku-5-5` (effort `low`) | 188 short labels in ~14 s; no `temperature` on this model |
 | Embeddings (query + loader documents) | `amazon.titan-embed-text-v2:0` | 1024-d, ap-northeast-2 native |
@@ -290,8 +291,8 @@ User → CloudFront → ALB → API → (Neptune ∪ AOSS ∪ Bedrock) → SSE �
 See [`docs/decisions/`](decisions/) for full ADRs. Headlines:
 
 - **ADR-001** — Bedrock model split: Sonnet for the chat agent (Sonnet 5.5
-  since v0.6.0), Haiku 4.5 for structured-output writers (8D, follow-ups),
-  Haiku 5.5 for the offline community labeller
+  since v0.6.0), Haiku 5.5 for structured-output writers (8D, follow-ups,
+  CQ suggestion) and the offline community labeller
 - **ADR-002** — Read-only Cypher gateway via regex deny-list + row caps,
   backed by a read-only Neptune IAM policy (defense-in-depth against
   prompt-injection)

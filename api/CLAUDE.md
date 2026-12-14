@@ -46,7 +46,7 @@ api/
 └── services/
     ├── agent.py             AgentRunner (Sonnet 5.5 converse_stream + tool loop + guardrail checks, trace ring buffer)
     ├── guardrails.py        ApplyGuardrail wrapper — check() → GuardrailVerdict (long text checked in chunks)
-    ├── followups.py         Haiku 4.5 follow-up question generator (persona KPI tones, 5s budget)
+    ├── followups.py         Haiku 5.5 follow-up question generator (persona KPI tones, 5s budget)
     ├── neptune.py           openCypher client (SigV4, pooled session) + list_prop() / flatten helpers
     ├── cypher_guard.py      Read-only gateway: deny-list, registry check (analyze), row cap, run_readonly — ADR-002
     ├── store.py             Document store — Aurora PostgreSQL jsonb table, in-process fallback (ADR-014)
@@ -56,7 +56,7 @@ api/
     ├── rule_check.py        Runs ontology/rules.py on Neptune, or on the generated dataset when it cannot be asked
     ├── search.py            OpenSearch hybrid_search (BM25+KNN+RRF, AWSV4SignerAuth)
     ├── kb.py                Bedrock Knowledge Base retrieve
-    ├── eight_d_writer.py    Haiku 4.5 tool-use 8D draft
+    ├── eight_d_writer.py    Haiku 5.5 tool-use 8D draft
     ├── compliance_engine.py REACH-SVHC / RoHS rule evaluator (AEC-Q / JEDEC only echoed, not verified)
     ├── lane_router.py       Reroute simulation
     ├── rfm_scorer.py        Recency × Frequency × Monetary
@@ -86,9 +86,17 @@ api/
   `settings.sonnet_effort` (`MFG_SONNET_EFFORT`, default `low`, sent as
   `additionalModelRequestFields.output_config.effort`). No `temperature`
   (rejected); `maxTokens=8192` because thinking counts. Reasoning blocks are
-  replayed unchanged in the tool loop. 8D writer, community labeller and
-  follow-up generator use `settings.haiku_model` (`MFG_HAIKU_MODEL_ID`,
-  Haiku 4.5). Any new chat-tier model must support `converse_stream`
+  replayed unchanged in the tool loop. Any new chat-tier model must support
+  `converse_stream`
+- **Haiku tier (Haiku 5.5)** — the 8D writer, the follow-up generator and
+  the CQ suggestion use `settings.haiku_model` (`MFG_HAIKU_MODEL_ID`,
+  default `global.anthropic.claude-haiku-5-5`) and send
+  `config.HAIKU_REQUEST_FIELDS` (`thinking: disabled`) with no
+  `temperature`. Haiku 5.5 rejects `temperature`, and with thinking on its
+  answer starts with a `reasoningContent` block and thinking counts toward
+  `maxTokens`. Haiku 4.5 accepts the same request, so the variable alone
+  rolls back. A new caller on this tier sends the same fields and reads
+  the first `text` / `toolUse` block, not `content[0]`
 - **Guardrails** — `agent._run_guardrail` (used by `AgentRunner`) calls
   `guardrails.check(text, "INPUT"|"OUTPUT")` directly (not Converse
   `guardrailConfig`, which would also screen tool results). Input: user
@@ -262,9 +270,13 @@ api/
   lookup table; replicate that pattern in any new subgraph builder
 - **AOSS `_id` ≠ application id** — the application id is `_source.id`
   (VECTORSEARCH auto-assigns `_id`)
-- **8D maxTokens** — Haiku 4.5 with `maxTokens=1500` and 8 required string
-  fields finishes in 6–10s. Pushing tokens up brings the timeout fallback
-  back; reduce only if you change the section count
+- **8D maxTokens** — Haiku 5.5 spends 1,540–1,980 output tokens on the 8
+  required string fields and finishes in 8–11 s with `maxTokens=3000`
+  (measured 2026-12-14). At the 1500 that was enough for Haiku 4.5 it was
+  cut off in 2 of 3 runs and D7 / D8 came back empty. A report cut off at
+  `maxTokens` raises in the writer, so the page shows the labelled
+  fallback, never empty sections. Lower the cap only if the section count
+  changes
 
 ## Test surface
 

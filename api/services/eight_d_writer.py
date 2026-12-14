@@ -3,7 +3,7 @@
 
 Uses Converse with a forced tool call instead of legacy invoke_model + tool_choice;
 Converse has native tool support across cross-region inference profiles. The model is
-`settings.haiku_model` (Haiku 4.5).
+`settings.haiku_model` (Haiku 5.5).
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 
 from api.aws_clients import bedrock_runtime
-from api.config import settings
+from api.config import HAIKU_REQUEST_FIELDS, settings
 
 log = logging.getLogger("mfg.eight_d_writer")
 
@@ -82,11 +82,10 @@ def draft_eight_d(
     )
 
     # 8D is structured output — eight required string fields enforced by the
-    # tool schema. Haiku 4.5 produces this shape reliably and 2.5–3× faster
-    # than Sonnet, comfortably under the 25s in-process budget. maxTokens
-    # capped at 1500 since each section is 1–3 Korean sentences (~120 tokens
-    # × 8 = ~960, plus headroom). This change is the difference between
-    # "fallback every call" and "real LLM result every call".
+    # tool schema. The Haiku tier produces this shape reliably and faster
+    # than the chat model, comfortably under the 25s in-process budget. maxTokens
+    # is 3000: Haiku 5.5 spends 1,540–1,980 tokens on the eight sections (8–11 s,
+    # measured 2026-12-14) and was cut off at the 1500 that was enough for Haiku 4.5.
     model_id = settings.haiku_model or settings.sonnet_model
     req = {
         "modelId": model_id,
@@ -97,7 +96,9 @@ def draft_eight_d(
                 "Each D-section is 1–3 Korean technical sentences with concrete numbers."
             }
         ],
-        "inferenceConfig": {"maxTokens": 1500, "temperature": 0.3},
+        # No `temperature`: Haiku 5.5 rejects it. Thinking off keeps the cap for the report.
+        "inferenceConfig": {"maxTokens": 3000},
+        "additionalModelRequestFields": HAIKU_REQUEST_FIELDS,
         "toolConfig": {
             "tools": [
                 {
@@ -114,6 +115,10 @@ def draft_eight_d(
 
     log.info("eight_d converse → model=%s incident=%r", model_id, incident_title[:60])
     resp = bedrock_runtime().converse(**req)
+    if resp.get("stopReason") == "max_tokens":
+        # Cut off mid-report: the later D-sections come back empty and the page would show
+        # them as written. Raising sends the router to its labelled fallback instead.
+        raise RuntimeError("8D writer: report cut off at maxTokens")
     msg = resp.get("output", {}).get("message", {})
     for block in msg.get("content", []):
         tu = block.get("toolUse")

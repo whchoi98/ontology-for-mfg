@@ -1,7 +1,7 @@
 # Runbook — Bedrock model swap (CRIP rotation)
 
 - **Owner**: ontology-mfg-dev
-- **Last reviewed**: 2026-10-24 (v0.6.0 — Sonnet 5.5)
+- **Last reviewed**: 2026-12-14 (API Haiku tier → Haiku 5.5)
 - **Severity**: Standard
 - **Scope**: Production + Dev
 
@@ -21,7 +21,7 @@ Must return `[true]`. If not, the model is incompatible — pick a
 streaming-capable alternative or open a follow-up to extend agent.py's
 fallback path.
 
-The Haiku 4.5 follow-up generator (`services/followups.py`) uses the
+The Haiku-tier follow-up generator (`services/followups.py`) uses the
 blocking `converse` and is unaffected — it's a single-shot 300-token
 call where streaming buys nothing.
 
@@ -44,16 +44,23 @@ accepts. Check these before swapping to another model:
   or edit them when changing the agent.
 - **Profiles** — Sonnet 5.5 is offered as a `global.*` inference profile
   only (no `apac.*`).
-- The API's Haiku tier (8D writer, follow-ups) stays on Haiku 4.5 and still
-  sends `temperature`; moving it to a 5.x model needs the same request-shape
-  review. The offline community labeller went through it on 2026-12-13
-  (Haiku 5.5: no `temperature`, effort `low`, `maxTokens` 1024 because
-  thinking counts toward it).
+- The API's Haiku tier (8D writer, follow-ups, CQ suggestion) moved to
+  Haiku 5.5 on 2026-12-14. What changed besides the id: no `temperature`;
+  `additionalModelRequestFields = {"thinking": {"type": "disabled"}}`
+  (`config.HAIKU_REQUEST_FIELDS`); the follow-up reader takes the first
+  text block; 8D `maxTokens` 1500 → 3000, because Haiku 5.5 spends
+  1,540–1,980 tokens on the eight sections and was cut off at 1500 in 2 of
+  3 runs. Haiku 4.5 accepts the same request, so `MFG_HAIKU_MODEL_ID`
+  alone rolls back. The offline community labeller went through its own
+  review on 2026-12-13 (effort `low`, `maxTokens` 1024 because thinking
+  counts toward it).
 - **What 5.5 models reject on `bedrock-runtime`** (each a
   `ValidationException`, measured 2026-12-13): `temperature` on Haiku 5.5 and
   Sonnet 5.5; a forced `tool_choice` (`tool` / `any`) on Sonnet 5.5. Haiku 4.5
   rejects `effort`, so a helper that serves both generations sends it only on
-  request (`data/synthetic/_bedrock.py`).
+  request (`data/synthetic/_bedrock.py`). Haiku 5.5 accepts a forced tool
+  choice and `thinking: disabled` (measured 2026-12-14); with thinking left
+  on, its answer starts with a `reasoningContent` block.
 
 ## When to use
 
@@ -87,7 +94,7 @@ sonnet_model: str = os.environ.get(
 sonnet_effort: str = os.environ.get("MFG_SONNET_EFFORT", "low")   # ← "" to omit
 haiku_model: str = os.environ.get(
     "MFG_HAIKU_MODEL_ID",
-    "global.anthropic.claude-haiku-4-5-20251001-v1:0"   # ← or here
+    "global.anthropic.claude-haiku-5-5"   # ← or here
 )
 ```
 
@@ -133,7 +140,7 @@ treat this as theoretical.)
 After redeploy:
 
 ```bash
-# 8D phase chip should show the new model name (Haiku 4.5 / Sonnet / ...)
+# 8D phase chip should show the new model name (Haiku 5.5 / Sonnet / ...)
 # Visit https://mfg-ontology.whchoi.net/eight-d, click an incident card,
 # watch the third phase chip — label is derived from the actual runtime model
 

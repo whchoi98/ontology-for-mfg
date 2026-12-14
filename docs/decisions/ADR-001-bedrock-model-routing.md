@@ -1,6 +1,6 @@
-# ADR-001 — Bedrock model routing: Sonnet for chat (4.6 → 5.5 in v0.6.0), Haiku 4.5 for structured writers
+# ADR-001 — Bedrock model routing: Sonnet for chat (4.6 → 5.5 in v0.6.0), Haiku for structured writers (4.5 → 5.5 on 2026-12-14)
 
-- **Status**: Accepted — amended 2026-10-24 (v0.6.0: chat tier → Sonnet 5.5) and 2026-12-13 (labeller → Haiku 5.5)
+- **Status**: Accepted — amended 2026-10-24 (v0.6.0: chat tier → Sonnet 5.5), 2026-12-13 (labeller → Haiku 5.5) and 2026-12-14 (API Haiku tier → Haiku 5.5)
 - **Date**: 2026-05-09
 - **Related commit**: `e42810a`
 
@@ -16,6 +16,14 @@
 > `global.anthropic.claude-haiku-5-5` (effort `low`, no `temperature`). The
 > API's Haiku tier (8D writer, follow-ups) is unchanged on Haiku 4.5. Every
 > Claude model id the code uses is a `global.*` inference profile.
+>
+> **2026-12-14 amendment** — the API's Haiku tier (8D writer, follow-ups,
+> CQ suggestion) moved to `global.anthropic.claude-haiku-5-5`. The split
+> stands; the request changed: no `temperature`, thinking off
+> (`config.HAIKU_REQUEST_FIELDS`), 8D `maxTokens` 1500 → 3000. Measured on
+> bedrock-runtime that day: follow-ups ~1.1 s, 8D 9.0–10.4 s with all 8
+> sections, CQ suggestion ~2.3 s. Haiku 4.5 accepts the same request, so
+> `MFG_HAIKU_MODEL_ID` alone rolls back.
 
 ## Context
 

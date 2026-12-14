@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import concurrent.futures
 import logging
+import re
 
 from api.aws_clients import bedrock_runtime
-from api.config import settings
+from api.config import HAIKU_REQUEST_FIELDS, settings
 
 log = logging.getLogger("mfg.followups")
 
@@ -54,16 +55,20 @@ _POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix=
 
 
 def _converse(user_block: str) -> str:
-    # Haiku 4.5 is plenty for 3 short follow-ups — Sonnet would burn
+    # The Haiku tier is plenty for 3 short follow-ups — the chat model would burn
     # ~10x cost/latency for the same 3 lines. Aligns with the eight_d
-    # writer's Haiku choice (commit 2494436 in CHANGELOG).
+    # writer's Haiku choice (commit 2494436 in CHANGELOG). No `temperature`:
+    # Haiku 5.5 answers it with a ValidationException, which would mean no chips.
     resp = bedrock_runtime().converse(
         modelId=settings.haiku_model,
         system=[{"text": _SYSTEM}],
         messages=[{"role": "user", "content": [{"text": user_block}]}],
-        inferenceConfig={"temperature": 0.7, "maxTokens": 300},
+        inferenceConfig={"maxTokens": 300},
+        additionalModelRequestFields=HAIKU_REQUEST_FIELDS,
     )
-    return resp["output"]["message"]["content"][0]["text"]
+    # The first text block, not `content[0]`: a model that thinks puts a reasoning block first.
+    blocks = resp["output"]["message"]["content"]
+    return next((b["text"] for b in blocks if "text" in b), "")
 
 
 def generate(assistant_text: str, persona: str, last_user_msg: str) -> list[str]:
@@ -101,11 +106,16 @@ def generate(assistant_text: str, persona: str, last_user_msg: str) -> list[str]
     return _parse_three(text)
 
 
+# A list marker at the start of a line: bullets, or a number followed by "." / ")" and a
+# space. A leading number alone is not one — "1차 협력사의 …" is a question, not item 1.
+_LIST_MARKER = re.compile(r"^\s*(?:[-•*]+\s*|\d{1,2}[.)]\s+)")
+
+
 def _parse_three(text: str) -> list[str]:
     """Extract up to 3 single-line questions from raw model output."""
     stripped: list[str] = []
     for line in text.split("\n"):
-        cleaned = line.strip(" -•*0123456789.).\t\"'`")  # noqa: B005 — a char set by design
+        cleaned = _LIST_MARKER.sub("", line).strip(" \t\"'`*")
         if 5 <= len(cleaned) <= 120:
             stripped.append(cleaned)
     return stripped[:3]

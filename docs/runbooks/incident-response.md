@@ -46,9 +46,9 @@ deterministic fallback. See ADR-003.
 
 **If you see this on current build**:
 - Check `eight_d_writer.py` is using `settings.haiku_model` (ADR-001)
-- If yes, Bedrock CRIP itself may be degraded — temporarily set
-  `MFG_HAIKU_MODEL_ID=global.anthropic.claude-haiku-4-5-20251001-v1:0`
-  to a different region's CRIP id
+- If yes, Bedrock CRIP itself may be degraded — temporarily point
+  `MFG_HAIKU_MODEL_ID` at another profile. The previous tier,
+  `global.anthropic.claude-haiku-4-5-20251001-v1:0`, accepts the same request
 
 ### Symptom B — `/objects/Product|Module|Component` shows "Application error"
 

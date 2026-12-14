@@ -240,6 +240,7 @@ def test_model_chip_label_is_read_from_the_model_id():
     """The 8D chip once said "Sonnet 4.6" while a different model ran — derive it."""
     from api.routers.eight_d import _short_model_label
 
+    assert _short_model_label("global.anthropic.claude-haiku-5-5") == "Haiku 5.5"
     assert _short_model_label("global.anthropic.claude-haiku-4-5-20251001-v1:0") == "Haiku 4.5"
     assert _short_model_label("global.anthropic.claude-sonnet-5-5") == "Sonnet 5.5"
     assert _short_model_label("anthropic.claude-opus-5") == "Opus 5"

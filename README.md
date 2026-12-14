@@ -30,7 +30,7 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
   `neptune_query` (read-only gateway), `kb_retrieve`, `compliance_check`,
   `memory_save`; token-level SSE
   streaming, a stop button, and persona-tuned follow-up question chips
-  after every turn (Haiku 4.5)
+  after every turn (Haiku 5.5)
 - **Competency questions, metric store, rules** — `/cq` keeps the
   questions the ontology must answer as records that are defined, reviewed
   and verified (statically against the ontology, then against the data),
@@ -65,7 +65,7 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
 |-------|------|
 | API | FastAPI 0.168 on Python 3.12 (`pyproject.toml` requires-python>=3.12) · sse-starlette · boto3 · PyJWT |
 | Web | Next.js 16 (App Router, standalone) · React 19 · Tailwind CSS 4 (tokens in `@theme`) · Cytoscape.js · lucide-react · IBM Plex Sans KR / Mono (`next/font`) |
-| LLM | Bedrock Converse — Sonnet 5.5 (chat agent) + Haiku 4.5 (8D, follow-ups) + Haiku 5.5 (codegraph labels), global inference profiles · Bedrock Guardrails |
+| LLM | Bedrock Converse — Sonnet 5.5 (chat agent) + Haiku 5.5 (8D, follow-ups, CQ suggestions, codegraph labels), global inference profiles · Bedrock Guardrails |
 | Graph | Amazon Neptune 1.4.8.1 (openCypher, VPC-internal) |
 | Search | Amazon OpenSearch Serverless (VECTORSEARCH, k-NN HNSW) |
 | Document store | Aurora PostgreSQL Serverless v2 (competency questions, metric definitions) |

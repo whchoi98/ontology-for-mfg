@@ -25,6 +25,20 @@ def test_parse_three_strips_bullets_and_caps_at_three():
     assert out[2] == "이 부품의 EOL 일정은 언제인가요?"
 
 
+def test_parse_three_keeps_a_question_that_starts_with_a_number():
+    """Only a list marker is removed: "1차 협력사로 …" once came out as "차 협력사로 …"."""
+    raw = (
+        "1차 협력사로 대체 가능한 MCU가 있나요?\n"
+        "3개 협력사 중 Grade 0 대응이 가능한 곳은?\n"
+        "2. 12개월 인시던트 추이는?\n"
+    )
+    assert _parse_three(raw) == [
+        "1차 협력사로 대체 가능한 MCU가 있나요?",
+        "3개 협력사 중 Grade 0 대응이 가능한 곳은?",
+        "12개월 인시던트 추이는?",
+    ]
+
+
 def test_parse_three_filters_too_short_or_too_long():
     # NOTE: explicit + here — implicit string concat binds tighter than *
     # and would multiply the wrong segment.
@@ -124,3 +138,39 @@ def test_generate_is_time_bounded(mock_br):
         release.set()
     assert out == []
     assert time.monotonic() - t0 < 1.0
+
+
+@patch("api.services.followups.bedrock_runtime")
+def test_request_is_one_both_haiku_generations_accept(mock_br):
+    """Haiku 5.5 answers `temperature` with a ValidationException and would spend the
+    300-token cap on thinking; Haiku 4.5 accepts the same request."""
+    mock_br.return_value.converse.return_value = {
+        "output": {
+            "message": {"content": [{"text": "질문 하나입니다\n질문 둘입니다\n질문 셋입니다"}]}
+        }
+    }
+    generate("어떤 답변", "buyer", "어떤 질문")
+    kwargs = mock_br.return_value.converse.call_args.kwargs
+    assert kwargs["inferenceConfig"] == {"maxTokens": 300}
+    assert kwargs["additionalModelRequestFields"] == {"thinking": {"type": "disabled"}}
+
+
+@patch("api.services.followups.bedrock_runtime")
+def test_text_is_found_after_a_reasoning_block(mock_br):
+    """A model that thinks puts a `reasoningContent` block before the text; reading
+    `content[0]["text"]` would turn every answer into no chips."""
+    mock_br.return_value.converse.return_value = {
+        "output": {
+            "message": {
+                "content": [
+                    {"reasoningContent": {"reasoningText": {"text": "", "signature": "sig"}}},
+                    {"text": "질문 하나입니다\n질문 둘입니다\n질문 셋입니다"},
+                ]
+            }
+        }
+    }
+    assert generate("어떤 답변", "buyer", "어떤 질문") == [
+        "질문 하나입니다",
+        "질문 둘입니다",
+        "질문 셋입니다",
+    ]
