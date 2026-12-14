@@ -32,12 +32,16 @@ log = logging.getLogger("mfg.cypher_guard")
 # `\b` word boundaries + IGNORECASE catch case mixing; the COMPILE constants
 # keep the hot-path cheap. `blocked_clause` also runs it over a comment- and
 # backtick-stripped copy so LOAD/**/CSV or CALL `db`.x() can't split a
-# multi-word clause.
+# multi-word clause. The `apoc` lookahead is an allow-list: only the six
+# read-only namespaces pass, so `apoc.cypher.*` and `apoc.periodic.*` (which
+# run a Cypher string) are refused. `\s*` around the dot keeps
+# `CALL apoc . cypher.run(…)` from slipping past.
 WRITE_PATTERN = re.compile(
     r"\b("
     r"CREATE|DELETE|DETACH\s+DELETE|SET|REMOVE|MERGE|DROP|"
     r"FOREACH|LOAD\s+CSV|USING\s+PERIODIC\s+COMMIT|"
-    r"CALL\s+db\.|CALL\s+dbms\.|CALL\s+apoc\.(?!coll|convert|map|meta|text|util)"
+    r"CALL\s+db\s*\.\s*|CALL\s+dbms\s*\.\s*|"
+    r"CALL\s+apoc\s*\.\s*(?!coll|convert|map|meta|text|util)"
     r")\b",
     re.IGNORECASE,
 )

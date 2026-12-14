@@ -74,6 +74,21 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
 - The chat prompt names the entry and the leaf classes and asks for every
   traversal to start from a node it has an id for.
 
+### Loader
+- `loader/run.sh` takes step names (`schema`, `graph`, `search`) from the
+  task's command override and runs only those; `search` alone rebuilds the
+  index and leaves the graph as it is. Until now the script read no
+  arguments, so a command override was ignored and the task always emptied
+  and reloaded the graph. An argument that is not a step name stops the
+  task before anything runs.
+
+### Read-only gateway
+- The deny-list also refuses a procedure call written with whitespace
+  around the namespace dot (`CALL apoc . cypher.run(…)`,
+  `CALL db . labels()`), which it let through before. `apoc.cypher.*` and
+  `apoc.periodic.*` were already refused (the `apoc` lookahead is an
+  allow-list of six read-only namespaces); tests now pin both.
+
 ### Document store
 - `api/services/store.py`: one jsonb table (`mfg_docs`) on the Aurora
   PostgreSQL cluster, which nothing used until now. In-process fallback
@@ -87,6 +102,9 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   deployed.
 - The API connects with the cluster's master secret. A dedicated
   least-privilege database role is a follow-up (ADR-014).
+- A cluster secret without `host`, `username` or `password` is logged as
+  `SecretIncomplete` with the names of the missing fields, never a value.
+  Any other connection failure is still logged by its type only.
 - New pin: `psycopg[binary]==3.3.10` (`pip-audit`: no known
   vulnerabilities).
 
@@ -118,8 +136,10 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   the Aurora connection with the task role, search quality on the reloaded
   index, Ontop accepting the generated SPARQL.
 
-Tests: pytest 591 with PostgreSQL (583 + 8 skipped without; +163 since the
-entry below); web vitest 191 (+56); cdk Jest 53.
+Tests: pytest 598 + 8 skipped without PostgreSQL (the 8 store tests); CI
+runs those on its service container and skips the 4 full-dataset tests,
+which need `make data` output: 602 + 4 skipped. Web vitest 191 (+56); cdk
+Jest 53.
 
 ## Unreleased — 2026-12-13 (global inference profiles)
 

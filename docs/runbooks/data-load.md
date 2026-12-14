@@ -1,7 +1,7 @@
 # Runbook — Synthetic data regeneration + Neptune/AOSS load
 
 - **Owner**: ontology-mfg-dev
-- **Last reviewed**: 2026-10-24 (v0.6.0 — registry-driven loader)
+- **Last reviewed**: 2026-12-14 (loader steps; 15-class search index)
 - **Severity**: Standard
 - **Scope**: Dev (loads only run inside the VPC)
 
@@ -120,6 +120,37 @@ mapping) → `_bulk`. AOSS VECTORSEARCH collections auto-assign `_id`, so
 there are no upserts — recreation is what keeps re-runs free of duplicates.
 The application id is in `_source.id`. Flags: `--no-embed` (BM25-only,
 KNN then returns nothing), `--keep-index` (append; duplicates on re-run).
+
+### Loader task — the same steps from inside the VPC
+
+The loader image (`loader/Dockerfile`, repo root as context) carries
+`data/`, `ontology/` and the `data/output/*.ndjson` of the host that built
+it — run `make data` first, and check Step 2's counts against the graph you
+are about to index for. `scripts/deploy.sh` does not build it.
+
+```bash
+REPO=<account>.dkr.ecr.ap-northeast-2.amazonaws.com/ontology-mfg-dev-loader
+docker build --platform linux/arm64 -f loader/Dockerfile -t "$REPO:$(git rev-parse --short=12 HEAD)" -t "$REPO:latest" .
+docker push "$REPO:$(git rev-parse --short=12 HEAD)" && docker push "$REPO:latest"   # the task definition runs :latest
+
+# Network settings: the API service's (private subnets, API security group)
+NET=$(aws ecs describe-services --cluster ontology-mfg-dev-cluster --services ontology-mfg-dev-api \
+  --query 'services[0].networkConfiguration' --output json)
+
+# Index only — the graph is not touched
+aws ecs run-task --cluster ontology-mfg-dev-cluster --task-definition ontology-mfg-dev-loader \
+  --launch-type FARGATE --network-configuration "$NET" \
+  --overrides '{"containerOverrides":[{"name":"loader","command":["search"]}]}'
+```
+
+The image's ENTRYPOINT is `loader/run.sh`, so the command override is its
+argument list: any of `schema`, `graph`, `search`, run in that order.
+⚠️ **With no override the task runs all three, and the graph step empties
+the graph first.** An argument that is not a step name stops the task
+before anything runs (exit 2). An image built before 2026-12-14 ignores the
+override and always runs everything — confirm `:latest` is the digest you
+pushed before starting the task. Logs: `/aws/ecs/ontology-mfg-dev-loader`
+(the first line names the steps; the last is `indexed 4370 documents …`).
 
 **Order with a deploy**: roll out the API first, then reload the index.
 Component search and spec-match filter on `label: Component`; an API build

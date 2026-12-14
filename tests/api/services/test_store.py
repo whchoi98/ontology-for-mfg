@@ -163,6 +163,36 @@ def test_the_dsn_comes_from_the_cluster_secret(monkeypatch):
     assert "password='p w'" in dsn  # quoted by make_conninfo, never hand-joined
 
 
+def test_a_cluster_secret_without_a_field_says_which_one_and_nothing_else(monkeypatch, caplog):
+    monkeypatch.setattr(st.settings, "aurora_secret_arn", "arn:aws:secretsmanager:x:1:secret:s")
+
+    class Secrets:
+        def get_secret_value(self, SecretId):  # noqa: N803 — boto3's argument name
+            return {"SecretString": '{"port": 5432, "username": "", "password": "s3cret-value"}'}
+
+    monkeypatch.setattr(st, "secretsmanager", lambda: Secrets())
+    with pytest.raises(st.SecretIncomplete, match="host, username"):
+        st._dsn()
+
+    with caplog.at_level("WARNING", logger=st.log.name):
+        assert st.get_store().backend == "memory"
+    assert "SecretIncomplete: cluster secret has no host, username" in caplog.text
+    assert "s3cret-value" not in caplog.text
+
+
+def test_any_other_connection_failure_is_logged_by_type_only(monkeypatch, caplog):
+    monkeypatch.setenv("MFG_STORE_DSN", "postgresql://nobody@db.internal:5432/none")
+
+    def unreachable(dsn):
+        raise OSError("could not connect to db.internal")
+
+    monkeypatch.setattr(st, "PostgresStore", unreachable)
+    with caplog.at_level("WARNING", logger=st.log.name):
+        assert st.get_store().backend == "memory"
+    assert "database unreachable (OSError)" in caplog.text
+    assert "db.internal" not in caplog.text
+
+
 def test_a_statement_that_waits_on_a_lock_fails_instead_of_hanging():
     """The store has one connection per process. A row another session holds must
     not park it: the session's lock_timeout turns the wait into `StoreUnavailable`."""

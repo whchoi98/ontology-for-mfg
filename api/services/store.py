@@ -57,6 +57,11 @@ class Forbidden(PermissionError):
         self.reason = reason
 
 
+class SecretIncomplete(RuntimeError):
+    """The cluster secret lacks a field the connection needs. The message names
+    the missing fields and nothing else, so it is safe to log."""
+
+
 class AlreadyExists(ValueError):
     pass
 
@@ -159,7 +164,9 @@ class PostgresStore:
             try:
                 conn.execute(_DDL)
             except psycopg.errors.UniqueViolation:
-                # Both tasks ran CREATE TABLE IF NOT EXISTS at once; the other one won.
+                # IF NOT EXISTS is not atomic across sessions: two tasks starting
+                # together can both pass the existence check, and the loser's row in
+                # pg_type then fails on pg_type_typname_nsp_index. The table is there.
                 pass
 
     def _connection(self) -> Any:
@@ -272,7 +279,7 @@ class PostgresStore:
                     (_SEED_KIND, kind),
                 )
                 if int(cur.fetchone()[0].get("version", 0)) >= version:
-                    return
+                    return  # leaving the block commits the marker row and frees the lock
                 for doc_id, body in docs:
                     conn.execute(
                         "INSERT INTO mfg_docs (kind, id, body) VALUES (%s, %s, %s) "
@@ -299,6 +306,9 @@ def _dsn() -> str | None:
     secret = json.loads(
         secretsmanager().get_secret_value(SecretId=settings.aurora_secret_arn)["SecretString"]
     )
+    missing = [key for key in ("host", "username", "password") if not secret.get(key)]
+    if missing:
+        raise SecretIncomplete(f"cluster secret has no {', '.join(missing)}")
     return make_conninfo(
         host=secret["host"],
         port=secret.get("port", 5432),
@@ -337,9 +347,11 @@ def get_store() -> DocStore:
                     return _store
             except Exception as e:
                 # The message can carry the host name; the type is enough to act on.
-                log.warning(
-                    "document store: database unreachable (%s) — using memory", type(e).__name__
-                )
+                # `SecretIncomplete` only names the fields that are absent, so it is shown.
+                reason = type(e).__name__
+                if isinstance(e, SecretIncomplete):
+                    reason = f"{reason}: {e}"
+                log.warning("document store: database unreachable (%s) — using memory", reason)
         if _store is None:
             _store = MemoryStore()
         return _store

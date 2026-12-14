@@ -243,6 +243,11 @@ for the full deploy procedure with safety checks.
 - **`make load-graph` is a full reload** — it runs `--reset` (DETACH DELETE of
   all registry labels) before loading; `load-search` recreates the index
   (AOSS VECTORSEARCH auto-assigns `_id`, upserts by id are impossible).
+- **The loader task reloads the graph unless told otherwise** — the image's
+  ENTRYPOINT is `loader/run.sh`; with no command it runs schema → graph
+  (reset) → search. For the index alone pass the step as the command
+  override: `"command": ["search"]` (`docs/runbooks/data-load.md`). The
+  image holds the `data/output/*.ndjson` of the host that built it.
 - **Deploy the API before reloading the search index** — the index now
   holds 15 classes; component search filters on `label: Component`. An API
   build from before that filter, on the new index, mixes suppliers and
@@ -288,8 +293,9 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after ADR-014: pytest 591 with `MFG_TEST_PG_DSN` set, 583 + 8 skipped
-  without; web vitest 191; cdk Jest 53)
+  (after ADR-014: pytest 598 + 8 skipped without `MFG_TEST_PG_DSN`; CI,
+  with its PostgreSQL service and no `make data` output, 602 + 4 skipped;
+  web vitest 191; cdk Jest 53)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
   suite, no AWS needed

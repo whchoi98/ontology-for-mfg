@@ -36,7 +36,8 @@ changes:
 5. **Images** — `scripts/deploy.sh` (Procedure below).
 6. **Search index reload** (only when `data/load_search.py` or the
    registry's entry classes changed) — after the API image, never before:
-   `docs/runbooks/data-load.md` Step 6. The first release with ADR-014
+   `docs/runbooks/data-load.md` Step 6 (from the VPC: the loader task with
+   `"command": ["search"]`, same runbook). The first release with ADR-014
    needs it once, for the agent's `search_semantic(label=…)` to find
    anything but components.
 

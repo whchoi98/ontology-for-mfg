@@ -102,7 +102,8 @@ api/
 - **Read-only Cypher gateway** — `services/cypher_guard.py` (used by
   `_tool_neptune` in `routers/chat.py` and by every saved query)
   applies a regex deny-list (CREATE / DELETE / DETACH DELETE / SET / REMOVE
-  / MERGE / DROP / FOREACH / LOAD CSV / CALL db./dbms./apoc.write) to the raw
+  / MERGE / DROP / FOREACH / LOAD CSV / CALL db. / dbms. / apoc. outside six
+  read-only namespaces, with or without whitespace around the dot) to the raw
   text **and** a comment-/backtick-stripped copy, appends or clamps
   `LIMIT 100`, and truncates results to 100 rows / 32 KB with a
   `truncated` marker. `agent._bound_tool_result` backstops every tool at

@@ -58,6 +58,15 @@ def _tool(tools: list[tuple], name: str) -> tuple:
         # backtick-quoted procedure namespace
         "CALL `db`.labels()",
         "CALL `apoc`.`periodic`.iterate('a', 'b', {})",
+        # procedures that run a Cypher string: not on the apoc allow-list
+        "CALL apoc.cypher.run('MATCH (n) RETURN n', {}) YIELD value RETURN value",
+        "CALL apoc.cypher.doIt('MATCH (n) RETURN n', {})",
+        # whitespace around the namespace dot
+        "CALL apoc . cypher.run('MATCH (n) RETURN n', {})",
+        "CALL apoc.\n  periodic.iterate('a', 'b', {})",
+        "CALL db . labels()",
+        "CALL dbms\t.listConfig()",
+        "CALL `apoc` . `cypher`.run('MATCH (n) RETURN n', {})",
         # string literal containing '//' must not hide a comment-split clause
         "RETURN '//' AS a LOAD/**/CSV FROM 'x' AS r RETURN r",
     ],

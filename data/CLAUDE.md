@@ -70,6 +70,9 @@ reproducibility.
 ⚠️ **VPC-internal only** — Neptune sits in private subnets, OpenSearch
 Serverless is data-access-policy gated. Run from the one-shot ECS loader
 task (`loader/run.sh`), a bastion inside the VPC, or via SSM port-forward.
+The task runs schema → graph → search by default; `"command": ["search"]`
+as the container override rebuilds the index and leaves the graph alone
+(`docs/runbooks/data-load.md` → Loader task).
 
 ```bash
 NEPTUNE_ENDPOINT=https://...neptune.amazonaws.com:8182

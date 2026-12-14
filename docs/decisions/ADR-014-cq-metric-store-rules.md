@@ -219,8 +219,10 @@ never presents such a write as saved. The database is probed again every
 
 Measured on 2026-12-14:
 
-- `pytest`: 591 with a PostgreSQL 15 container (`MFG_TEST_PG_DSN`; CI
-  runs it on a service container), 583 + 8 skipped without one. Web:
+- `pytest`: 598 + 8 skipped without a database (the 8 store tests need
+  `MFG_TEST_PG_DSN`). CI runs those on a PostgreSQL 15 service container
+  and skips the 4 full-dataset tests, which need `make data` output:
+  602 + 4 skipped. Web:
   `tsc`, vitest 191, eslint (0 errors), `next build`.
 - The API on PostgreSQL 15: seeding from six threads at once, eight
   concurrent CQ creations (ids sequential, no duplicate), a stale save
