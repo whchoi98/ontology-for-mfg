@@ -47,6 +47,9 @@ CACHE_TTL_S = 30
 # origin timeout, so the wait is bounded here and not by the client.
 _DEADLINE_S = 12
 _SEARCH_TIMEOUT_S = 4
+# The index is asked up to eight times, one request after another. A request is sent only
+# while it can still end inside the deadline; what was read by then is the answer.
+_SEARCH_BUDGET_S = _DEADLINE_S - 1
 
 SAMPLES = 5  # sample documents of the index, recent documents of the store
 TEXT_CHARS = 120
@@ -352,9 +355,12 @@ def _vector_field(client: Any, index: str) -> VectorField:
     raise infra_status.Skip("not_found")
 
 
-def _samples(client: Any, index: str, labels: list[str]) -> list[SearchSample]:
+def _samples(
+    client: Any, index: str, labels: list[str], in_time: Callable[[], bool]
+) -> list[SearchSample]:
     """One document of each of the largest classes, so the samples show what kinds of
-    thing the index holds; without the class counts, the first few documents."""
+    thing the index holds; without the class counts, the first few documents. Stops
+    asking when `in_time` says another request would not end in time."""
 
     def hits(query: dict[str, Any], size: int) -> list[SearchSample]:
         body = {"size": size, "query": query, "_source": {"includes": _SAMPLE_FIELDS}}
@@ -373,6 +379,8 @@ def _samples(client: Any, index: str, labels: list[str]) -> list[SearchSample]:
         return hits({"match_all": {}}, SAMPLES)
     out: list[SearchSample] = []
     for label in labels[:SAMPLES]:
+        if out and not in_time():
+            break
         out += hits({"bool": {"filter": [{"terms": {"label": [label]}}]}}, 1)
     return out
 
@@ -380,6 +388,18 @@ def _samples(client: Any, index: str, labels: list[str]) -> list[SearchSample]:
 def _search() -> SearchContents:
     index = settings.opensearch_index
     base = SearchContents(index=index)
+    started = time.monotonic()
+
+    def in_time() -> bool:
+        return time.monotonic() - started + _SEARCH_TIMEOUT_S <= _SEARCH_BUDGET_S
+
+    def read[T](what: str, ask: Callable[[], T]) -> tuple[T | None, ProbeError | None]:
+        """A secondary read, or `unreachable` when the index answers too slowly for
+        one more request: the group would be cut at the deadline and lose its count."""
+        if not in_time():
+            log.warning("store contents: %s not asked, the index answers too slowly", what)
+            return None, "unreachable"
+        return _try(what, ask)
 
     def count() -> tuple[Any, int]:
         if not settings.opensearch_host:
@@ -391,11 +411,11 @@ def _search() -> SearchContents:
     if counted is None:
         return base.model_copy(update={"error": reason})
     client, documents = counted
-    classes, classes_error = _try("search index classes", lambda: _label_counts(client, index))
-    vector, vector_error = _try("search index mapping", lambda: _vector_field(client, index))
-    samples, samples_error = _try(
+    classes, classes_error = read("search index classes", lambda: _label_counts(client, index))
+    vector, vector_error = read("search index mapping", lambda: _vector_field(client, index))
+    samples, samples_error = read(
         "search index samples",
-        lambda: _samples(client, index, [c.label for c in classes or []]),
+        lambda: _samples(client, index, [c.label for c in classes or []], in_time),
     )
     return base.model_copy(
         update={

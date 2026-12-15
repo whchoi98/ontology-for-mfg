@@ -229,7 +229,11 @@ api/
   status rules apply: reads in parallel under a 12 s deadline, kept 30 s
   per task, and each store answers on its own, as does each secondary
   read of the index (class counts, vector field, samples): `error` /
-  `*_error` and empty fields, never a zero. Graph reads go through
+  `*_error` and empty fields, never a zero. The index is asked up to
+  eight times, one request after another (4 s each at most): a request is
+  sent only while it can still end inside the deadline, and a read left
+  unasked is `unreachable` — the group is never cut as a whole with the
+  count it had read. Graph reads go through
   `cypher_guard.run_readonly`. When Neptune cannot be asked the generated
   dataset is counted in its place and the answer says so
   (`source: "dataset"`, `source_reason`). A sample carries id, class,

@@ -342,6 +342,72 @@ def test_search_secondary_reads_fail_on_their_own(monkeypatch):
     assert [s.id for s in search_.samples] == [d["id"] for d in _DOCS]
 
 
+class _Clock:
+    """`time.monotonic` for the module: every request to the index takes `per_call` s."""
+
+    def __init__(self, client, per_call: float):
+        self.now = 0.0
+        for ask in (client.count, client.search, client.indices.get_mapping):
+            ask.side_effect = self._slow(ask, per_call)
+
+    def _slow(self, ask, per_call: float):
+        answer, value = ask.side_effect, ask.return_value
+
+        def call(*args, **kwargs):
+            self.now += per_call
+            return answer(*args, **kwargs) if answer else value
+
+        return call
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+def test_a_slow_index_keeps_what_it_read_inside_the_deadline(monkeypatch):
+    # Up to eight requests of up to 4 s each do not fit the 12 s the page waits. The
+    # group must not be cut there as a whole: it would lose the count it had read.
+    client = _client()
+    clock = _Clock(client, per_call=3.9)
+    monkeypatch.setattr(sc, "time", clock)
+    _use_index(monkeypatch, client)
+
+    search_ = sc._search()
+
+    assert clock.now < sc._DEADLINE_S
+    assert (search_.error, search_.documents) == (None, 4)
+    assert len(search_.classes) == 3 and search_.classes_error is None
+    # Not asked: one more request could have ended past the deadline.
+    assert (search_.vector, search_.vector_error) == (None, "unreachable")
+    assert (search_.samples, search_.samples_error) == ([], "unreachable")
+    client.indices.get_mapping.assert_not_called()
+
+
+def test_samples_stop_where_the_time_runs_out(monkeypatch):
+    client = _client()
+    clock = _Clock(client, per_call=1.6)
+    monkeypatch.setattr(sc, "time", clock)
+    _use_index(monkeypatch, client)
+
+    search_ = sc._search()
+
+    # count, classes, mapping, then as many samples as still end in time.
+    assert clock.now < sc._DEADLINE_S
+    assert search_.vector is not None and search_.samples_error is None
+    assert [s.label for s in search_.samples] == ["Component", "Supplier"]
+
+
+def test_an_index_that_answers_quickly_is_asked_everything(monkeypatch):
+    client = _client()
+    clock = _Clock(client, per_call=0.2)
+    monkeypatch.setattr(sc, "time", clock)
+    _use_index(monkeypatch, client)
+
+    search_ = sc._search()
+
+    assert search_.vector is not None and len(search_.samples) == 3
+    assert (search_.classes_error, search_.vector_error, search_.samples_error) == (None,) * 3
+
+
 def test_search_samples_that_fail_leave_the_counts(monkeypatch):
     client = _client()
     answer = client.search.side_effect

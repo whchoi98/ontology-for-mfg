@@ -30,7 +30,8 @@ change: only the api and web images change.
   document store, definitions per kind, competency questions per review
   status and the five most recently changed definitions.
 - Each store answers on its own, and so does each secondary read of the
-  search index. When Neptune cannot be asked the generated dataset is
+  search index. A slow index is asked only while one more request can
+  still end inside the deadline; what was read by then is shown. When Neptune cannot be asked the generated dataset is
   counted in its place and the answer says so (`source: "dataset"`). A
   store that was not read shows its reason and dashes, not zero.
 - Reads run in parallel under a 12 s deadline; the result is kept 30 s per
