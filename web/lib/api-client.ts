@@ -147,6 +147,78 @@ export function getObject<T = Record<string, unknown>>(
   return getJson<T>(`/objects/${encodeURIComponent(label)}/${encodeURIComponent(id)}`, signal);
 }
 
+// ─── Ontology schema (/schema) ───────────────────────────────────────────────
+// GET /api/ontology/schema — every class with its properties, every relationship
+// type with the classes it joins, as the registry and the class models declare them.
+
+/** How the loader keeps a field: a node property, a comma-joined node property
+ *  (a list the API reads from the node), or relationships only. */
+export type FieldStorage = "node" | "node_joined" | "edge";
+/** How a relationship is derived from a field: one id, a list of ids, a list of
+ *  objects (their other keys become edge properties), or equal values. */
+export type EdgeKind = "fk" | "fk_list" | "objects" | "join";
+
+export interface SchemaFieldRef {
+  rel: string;
+  /** The class at the other end. */
+  target: string;
+  /** `(this class)-[:rel]->(target)` when true, the reverse when false. */
+  outgoing: boolean;
+  kind: EdgeKind;
+}
+export interface SchemaField {
+  name: string;
+  type: string;
+  /** Allowed values of an enumerated field. */
+  values: string[];
+  required: boolean;
+  default?: string | null;
+  /** Holds the application id of the node. */
+  identifier: boolean;
+  storage: FieldStorage;
+  refs: SchemaFieldRef[];
+}
+export interface SchemaClass {
+  label: string;
+  ko: string;
+  /** A traversal may start here: the class is indexed for search. */
+  entry: boolean;
+  /** Public reference data, not generated records. */
+  reference: boolean;
+  id_field: string;
+  fields: SchemaField[];
+}
+export interface SchemaRelationRule {
+  source: string;
+  target: string;
+  /** The class whose `field` the relationship is derived from. */
+  record: string;
+  field: string;
+  kind: EdgeKind;
+  join_field: string;
+}
+export interface SchemaRelation {
+  rel: string;
+  /** Object property name in schema.ttl. */
+  ttl: string;
+  sources: string[];
+  targets: string[];
+  /** Properties the loader writes on the edge. */
+  props: string[];
+  rules: SchemaRelationRule[];
+}
+export interface OntologySchema {
+  namespace: string;
+  class_count: number;
+  property_count: number;
+  relation_type_count: number;
+  relation_count: number;
+  classes: SchemaClass[];
+  relations: SchemaRelation[];
+}
+
+export const ontologySchema = () => getJson<OntologySchema>(`/ontology/schema`);
+
 // ─── Ops console (typed surface for /ops/[area] page) ────────────────────────
 
 export type IngestStatus = {

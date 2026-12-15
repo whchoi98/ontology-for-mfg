@@ -191,6 +191,12 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   status (document store). Each store answers on its own; when Neptune
   cannot be asked the generated dataset is counted in its place and the
   answer says so.
+- `/api/ontology/schema` — the ontology as declared, shown at `/schema`:
+  every class with its properties (type, whether required, how the loader
+  keeps it, the relationship it becomes) and every relationship type with
+  the classes it joins, its edge properties and its TTL name. The API
+  joins `ontology/registry.py` with the class models of `data/schemas.py`
+  by field name and does not ask the graph, so it answers without Neptune.
 - `/ops/architecture` — a map of the deployed components with seven
   flows (request path, login, chat agent, semantic search, 8D report,
   saved queries, data load) shown one step at a time. The map is drawn

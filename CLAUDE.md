@@ -43,7 +43,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 ```
 .
 ├── api/                  FastAPI backend (12+ scenario routers + ops console)
-│   ├── routers/          One per scenario + ops + auth + objects + cq / metrics / rules
+│   ├── routers/          One per scenario + ops + auth + objects + ontology + cq / metrics / rules
 │   ├── services/         Bedrock agent runner, guardrails, Neptune, search, KB, memory, read-only Cypher guard, document store, CQ / metric / rule services, …
 │   ├── config.py         Settings (env-driven, validated at import)
 │   ├── requirements.txt  Exact pins the API image installs
@@ -188,6 +188,13 @@ for the full deploy procedure with safety checks.
 - **Metric store first** — for a KPI-style question the chat agent calls
   `metric_search` then `metric_run` (the stored definition, not model-written
   Cypher) and falls back to `neptune_query` only when no metric fits.
+- **The schema page reads the declarations** — `GET /api/ontology/schema`
+  (`api/services/ontology_schema.py`) joins `ontology/registry.py` with
+  the class models in `data/schemas.py`: every property with its type,
+  how the loader keeps it (node property, comma-joined, relationships
+  only) and the relationship it becomes. `/schema` shows it; nothing
+  about a field is typed into the web. A new class needs a model of the
+  same name in `data/schemas.py`.
 - **Entry classes** — `NodeSpec(entry=True)` marks the 15 classes a
   traversal starts from. They are indexed in mfg-search by name
   (`data/load_search.py`), `search_semantic` takes one as `label`, and the
@@ -293,9 +300,9 @@ the new version (see `docs/runbooks/deploy-production.md`).
 ## Testing & CI
 
 - `pytest` from project root — no integration AWS calls in unit suites
-  (after the CQ figures on `/cq`: pytest 697 + 9 skipped
-  without `MFG_TEST_PG_DSN`; CI, with its PostgreSQL service and no
-  `make data` output, 702 + 4 skipped; web vitest 238; cdk Jest 63)
+  (after the property and relationship views on `/schema`: pytest 709 +
+  9 skipped without `MFG_TEST_PG_DSN`; CI, with its PostgreSQL service and
+  no `make data` output, 714 + 4 skipped; web vitest 252; cdk Jest 63)
 - `tests/integration/` — cross-cutting contract tests (12-scenario wiring,
   Pydantic `response_model` coverage, graph contract); runs in the same
   suite, no AWS needed

@@ -1,5 +1,34 @@
 # CHANGELOG.md
 
+## Unreleased — 2026-12-15 (properties and relationships on /schema)
+
+「온톨로지 스키마」 (`/schema`) shows the whole schema: the properties of
+every class and every relationship type, next to the graph it already
+had. The api and web images change; no IAM or CDK change.
+
+- `GET /api/ontology/schema` (`api/services/ontology_schema.py`): the 22
+  classes with their 119 properties and the 27 relationship types, read
+  from `ontology/registry.py` and the class models in `data/schemas.py`.
+  A property carries its type, allowed values, whether it is required,
+  its default, how the loader keeps it (node property, comma-joined node
+  property, relationships only) and the relationships derived from it. A
+  relationship type carries its classes, edge properties, TTL name and
+  the field each rule reads. The graph is not asked.
+- `/schema` has three tabs. 「그래프」 is the earlier page, and the class
+  in view now lists its properties; a property's relationship selects the
+  class at the other end. 「클래스와 속성」 is one table per class with a
+  filter on class and property names. 「관계」 is one row per relationship
+  type, with a line per class pair.
+- The graph tab still renders from `web/lib/ontology-meta.ts`: when the
+  API fails the graph and the relationships stay and the property block
+  shows the reason with a retry.
+- `tests/api/routers/test_ontology.py` ties the document to the registry,
+  to the class models, and the storage of each property to what the
+  loader writes for the generated records.
+- `/chat` and Manny: 「AMZN-PLANT-001 공장의 품질 인시던트 수는?」 is the
+  first sample question (Quality). The agent answers it from the metric
+  store (`metric_search`, then `metric_run` on `incidents_by_severity`).
+
 ## Unreleased — 2026-12-15 (CQ figures on /cq)
 
 The competency question page shows the two figures of its cycle. Only the
