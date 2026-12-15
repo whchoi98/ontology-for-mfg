@@ -95,7 +95,7 @@ contains `origin-verify.ts`.
 ```bash
 # Confirm AWS identity is the deploy role
 aws sts get-caller-identity --query Arn --output text
-# Expected: arn:aws:sts::061525506239:assumed-role/VscodeServerStack-VSCode-Role/...
+# Expected: arn:aws:sts::123456789012:assumed-role/VscodeServerStack-VSCode-Role/...
 
 # Confirm services are healthy before the deploy
 aws ecs describe-services \

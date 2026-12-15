@@ -2,7 +2,7 @@
 
 AWS CDK v2 (TypeScript; aws-cdk-lib 2.279 · aws-cdk CLI 2.1150 · constructs
 10.8) — six stacks composing the entire ontology-mfg deployment in account
-`061525506239` / region `ap-northeast-2` (EdgeStack in `us-east-1`).
+`123456789012` / region `ap-northeast-2` (EdgeStack in `us-east-1`).
 
 ## Stack layout
 
@@ -28,6 +28,9 @@ infra-cdk/
     │                           Lambda@Edge · custom domain · distribution id in SSM +
     │                           infra status policy on the API task role
     ├── observability-stack.ts CloudWatch alarms (6) · guardrail-block metric filter · dashboard
+    ├── origin-verify.ts       Header name + secret lookup of the CloudFront → ALB origin check:
+    │                           EdgeStack sends the header, the ComputeStack listener answers
+    │                           403 without it — both read it from here
     └── lambda-edge/           index.js.tmpl — viewer-request auth redirect (no config)
 ```
 

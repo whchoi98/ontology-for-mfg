@@ -25,6 +25,9 @@ had. The api and web images change; no IAM or CDK change.
 - `tests/api/routers/test_ontology.py` ties the document to the registry,
   to the class models, and the storage of each property to what the
   loader writes for the generated records.
+- A property whose default a factory computes shows no default, and a
+  default JSON cannot hold (a date) is shown as text. Neither takes the
+  endpoint down; no class model uses a factory today.
 - `/chat` and Manny: 「AMZN-PLANT-001 공장의 품질 인시던트 수는?」 is the
   first sample question (Quality). The agent answers it from the metric
   store (`metric_search`, then `metric_run` on `incidents_by_severity`).

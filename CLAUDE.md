@@ -45,6 +45,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 ├── api/                  FastAPI backend (12+ scenario routers + ops console)
 │   ├── routers/          One per scenario + ops + auth + objects + ontology + cq / metrics / rules
 │   ├── services/         Bedrock agent runner, guardrails, Neptune, search, KB, memory, read-only Cypher guard, document store, CQ / metric / rule services, …
+│   ├── schemas/          Pydantic response models (one per router) + the SSE event union
 │   ├── config.py         Settings (env-driven, validated at import)
 │   ├── requirements.txt  Exact pins the API image installs
 │   └── main.py           FastAPI app wiring + middleware
@@ -60,6 +61,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 │   ├── cypher_refs.py    Static Cypher reader — labels / rels / direction / params a query names, checked against the registry
 │   ├── rules.py          48 ontology rules declared once, rendered as openCypher, SPARQL and SHACL
 │   ├── build_shacl.py    Renders shapes.ttl from the rules (generated — don't hand-edit)
+│   ├── adapters/         Mapping tables to Korean schemes (JEDEC → KS, REACH-SVHC → K-REACH, CBAM → K-ETS)
 │   └── upload.py         schema.ttl → Neptune SPARQL (named-graph replace)
 ├── data/
 │   ├── public/           Real-world standards (JEDEC, IPC, AEC-Q, REACH, …)
@@ -75,6 +77,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 │   ├── architecture.md       System design + diagrams
 │   ├── decisions/ADR-*.md    ADR-001 … ADR-014
 │   ├── runbooks/*.md         Deploy / data load / auth / model swap / SSE / CI / incidents
+│   ├── images/               Figures (SVG + 2x PNG) and the modules that build them (`src/`)
 │   └── deploy-logs/          Raw deploy snapshots (use runbooks instead)
 ├── tests/                pytest — services, routers, integration, data generation, ontology
 │   └── integration/      Contract tests (12-scenario wiring, Pydantic models, graph contract)
@@ -91,7 +94,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 ```bash
 # Local dev (each in its own shell)
 cd web && npm ci && npm run dev           # Next.js → http://localhost:3000
-cd api && uvicorn api.main:app --reload   # FastAPI → http://localhost:8000
+uvicorn api.main:app --reload             # FastAPI → http://localhost:8000 (from the repo root: `api` is a package)
 
 # Tests
 make test                                  # pytest -v (whole suite, .venv python)

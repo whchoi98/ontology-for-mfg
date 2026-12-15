@@ -39,6 +39,12 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
   runs before writing its own query; `/rules` runs 48 ontology rules and
   shows each as openCypher, SPARQL and SHACL. All of it is read-only on the
   graph (ADR-014)
+- **Ops console** — `/ops/architecture` maps the deployed components and
+  plays seven request flows step by step; `/ops/resources` shows the state
+  of the ECS services, both database clusters, the search collection, the
+  distribution and the user pool; `/ops/stores` shows what Neptune, the
+  search index and the document store hold. A read that failed shows its
+  reason, never a zero
 - **Guardrails** — Bedrock Guardrails (STANDARD tier, Korean-capable)
   screen every question before the model runs and every answer after it
   streams
@@ -51,8 +57,9 @@ maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
   list. Colour and shape of a node are its domain, the legend lists the
   classes with counts, and relationship names appear on the edges in
   focus. The ontology itself (22 classes, their registry relationships) is
-  a graph on the home page and `/schema`; `/objects/<class>` explores any
-  object with its 1-hop neighbourhood
+  a graph on the home page and `/schema`, which also lists the properties
+  of every class and every relationship type; `/objects/<class>` explores
+  any object with its 1-hop neighbourhood
 - **One design system** — graphite surfaces, one accent, three status
   colours, IBM Plex Sans KR / Mono; component classes in
   `web/app/globals.css`, rules in [`web/CLAUDE.md`](web/CLAUDE.md)
@@ -127,7 +134,7 @@ make venv                       # python3.12 -m venv .venv + pip install
 source .venv/bin/activate
 make data                       # Regenerate synthetic ndjson under data/output/
 cd web && npm ci && npm run dev         # http://localhost:3000
-cd api && uvicorn api.main:app --reload  # http://localhost:8000
+uvicorn api.main:app --reload   # from the repo root → http://localhost:8000
 make test                       # pytest suite
 cd web && npm test              # vitest
 cd web && npm run lint && ./node_modules/.bin/tsc --noEmit   # eslint + strict tsc
