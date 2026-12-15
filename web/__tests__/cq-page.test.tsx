@@ -134,6 +134,40 @@ describe("/cq — register", () => {
   });
 });
 
+describe("/cq — figures", () => {
+  it("offers the two cycle figures, closed until asked for, each opening full size in a new tab", async () => {
+    h.cqApi.list.mockResolvedValue(list());
+    render(<CqPage />);
+    const figures = screen.getByTestId("cq-figures") as HTMLDetailsElement;
+    expect(figures.open).toBe(false);
+    expect(within(figures).getByText("그림으로 보기")).toBeTruthy();
+
+    const images = within(figures).getAllByRole("img", { hidden: true }) as HTMLImageElement[];
+    expect(images.map((i) => i.getAttribute("src"))).toEqual([
+      "/figures/cq-cycle-ko-dark.png",
+      "/figures/cq-ontology-link-ko-dark.png",
+    ]);
+    for (const img of images) {
+      expect(img.alt.length).toBeGreaterThan(20);
+      // A closed <details> must not pull 1.8 MB of PNG on every visit.
+      expect(img.getAttribute("loading")).toBe("lazy");
+      const link = img.closest("a") as HTMLAnchorElement;
+      expect(link.getAttribute("href")).toBe(img.getAttribute("src"));
+      expect(link.target).toBe("_blank");
+      expect(link.rel).toContain("noopener");
+      expect(link.getAttribute("aria-label")).toMatch(/새 탭에서 크게 보기$/);
+    }
+    await screen.findByRole("list", { name: "역량 질문 목록" }, WAIT);
+  });
+
+  it("keeps the figures when the questions cannot be loaded", async () => {
+    h.cqApi.list.mockRejectedValue(new ApiError(503, "store unavailable"));
+    render(<CqPage />);
+    await screen.findByRole("alert", {}, WAIT);
+    expect(within(screen.getByTestId("cq-figures")).getAllByRole("img", { hidden: true })).toHaveLength(2);
+  });
+});
+
 describe("/cq — define", () => {
   it("shows the API's reasons when a save is refused (422) and keeps the draft", async () => {
     h.cqApi.list.mockResolvedValue(list());

@@ -99,7 +99,12 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   expectation); a metric is a parameterised definition the chat agent finds
   with `metric_search` and runs with `metric_run`; a rule is declared once
   and rendered as openCypher (executed), SPARQL (for a virtual graph) and
-  SHACL (`ontology/shapes.ttl`).
+  SHACL (`ontology/shapes.ttl`). Two figures (Korean) follow a CQ through
+  the components: the cycle
+  ([light](images/cq-cycle-ko-light.png), [dark](images/cq-cycle-ko-dark.png))
+  and its link to the ontology
+  ([light](images/cq-ontology-link-ko-light.png),
+  [dark](images/cq-ontology-link-ko-dark.png)); `/cq` shows the dark ones.
 - Chat is multi-turn without server state: the web sends the completed
   turns as `history`; the agent replays ≤ 6 pairs as text and
   guardrail-checks the replayed questions. ADR-012.
