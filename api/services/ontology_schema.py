@@ -118,10 +118,19 @@ def _describe(tp: Any) -> tuple[str, list[str], bool, bool]:
 
 
 def _default(info: FieldInfo) -> str | None:
-    """A default worth showing: not "no value" (None, an empty list or string)."""
-    if info.is_required() or info.default in (None, "", []):
+    """A fixed default worth showing.
+
+    Not "no value" (None, an empty list or string), and not one a factory
+    computes for each record: that has no single value to show, and
+    `info.default` is then pydantic's "undefined" marker, not a value.
+    """
+    if info.is_required() or info.default_factory is not None:
         return None
-    return info.default if isinstance(info.default, str) else json.dumps(info.default)
+    if info.default in (None, "", []):
+        return None
+    if isinstance(info.default, str):
+        return info.default
+    return json.dumps(info.default, default=str)
 
 
 def _field(spec: reg.NodeSpec, name: str, info: FieldInfo) -> ClassField:

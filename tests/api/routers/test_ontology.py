@@ -8,10 +8,12 @@ what `data.load_graph.node_properties` really writes for the generated records.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, Field
 
 import data.schemas as models
 from api.main import app
@@ -89,6 +91,17 @@ def test_required_and_default(classes: dict[str, dict[str, Any]]) -> None:
     assert _field(classes, "Product", "sku_code")["default"] is None
     assert _field(classes, "Product", "customer_ids")["default"] is None
     assert _field(classes, "CarbonScope", "id")["default"] is None
+
+    # No class model uses these today; one that starts to must not take the
+    # endpoint down. A factory computes a value per record, so nothing is
+    # shown; a default JSON cannot hold is shown as text.
+    class Sample(BaseModel):
+        tags: list[str] = Field(default_factory=list)
+        stamp: str = Field(default_factory=lambda: "generated")
+        since: date = date(2026, 1, 1)
+
+    described = {n: ontology_schema._default(i) for n, i in Sample.model_fields.items()}
+    assert described == {"tags": None, "stamp": None, "since": '"2026-01-01"'}
 
 
 def test_every_registry_rule_is_a_ref_on_the_field_it_is_derived_from(
