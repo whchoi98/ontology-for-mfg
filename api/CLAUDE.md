@@ -35,6 +35,7 @@ api/
 │   ├── esg_cbam.py          K — Scope 1/2/3 + CBAM 환산
 │   ├── pdm.py               L — Telemetry sensors + per-metric threshold alarms (readings simulated, flagged)
 │   ├── objects.py           Knowledge graph object explorer (22 classes, registry-derived synthetic subgraphs)
+│   ├── ontology.py          Ontology schema — every class with its properties, every relationship type (`/api/ontology/schema`)
 │   ├── ops.py               Ops console (resources/stores/ingest/guardrail/memory/eval/trace)
 │   ├── cq.py                Competency questions — CRUD, status, comments, verify, coverage, ontology suggestion
 │   ├── metrics.py           Metric store — CRUD, validate, run
@@ -65,6 +66,7 @@ api/
     ├── memory.py            DynamoDB-backed AgentCore Memory facts
     ├── infra_status.py      State of the ECS services, both database clusters, the search collection, the distribution and the user pool (`/api/ops/resources`)
     ├── store_contents.py    What the three data stores hold: nodes per class, edges per relationship type, index documents, definitions (`/api/ops/stores`)
+    ├── ontology_schema.py   The registry joined with the class models: properties, storage, the relationship a field becomes (`/api/ontology/schema`)
     └── embedding.py         Titan Embed text v2 (query side)
 ```
 
@@ -174,6 +176,17 @@ api/
   rels / properties the loader writes (`tests/integration/test_graph_contract.py`
   enforces this statically). List props are comma-joined strings — use
   `neptune.list_prop()` (or `split(x, ',')` in Cypher)
+- **Ontology schema** (`GET /api/ontology/schema`,
+  `services/ontology_schema.py`) — what is declared, not what is loaded:
+  the graph is never asked, so there is no fallback and no `error` state,
+  and the document is built once per task. A class's properties are the
+  fields of the model of the same name in `data/schemas.py`; `storage`
+  restates `data.load_graph.node_properties` (a scalar is a node
+  property, a `serialized_lists` field is comma-joined, any other list or
+  object exists as edges only) and `refs` are the registry rules derived
+  from that field. `tests/api/routers/test_ontology.py` checks the storage
+  claim against the properties the loader builds for the generated
+  records, so change the loader and this module together
 - **Label allowlist** — `routers/objects.py` validates Neptune label against
   `_ALLOWED_LABELS` (the 22-class set) before string-interpolating into
   Cypher (Cypher doesn't parameterize labels)

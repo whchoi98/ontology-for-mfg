@@ -62,6 +62,7 @@ def _try_register():
         "esg_cbam",
         "pdm",
         "objects",
+        "ontology",
         "ops",
         "metrics",
         "cq",

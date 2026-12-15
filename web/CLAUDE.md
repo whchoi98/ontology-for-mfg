@@ -30,7 +30,7 @@ web/
 │   ├── objects/[type]/        22-class explorer with 1-hop subgraph
 │   ├── ops/[area]/            ops console (architecture / resources / stores / ingest / guardrail / memory / eval / trace)
 │   ├── codegraph/             graphify code knowledge graph (iframe + fullscreen)
-│   ├── schema/                class relationship graph (SchemaGraph) + class detail panel + class register
+│   ├── schema/                ontology schema, three tabs: graph + class panel (description, relationships, properties) + class register · every class with its property table · every relationship type
 │   ├── cq/                    competency questions — define (question, query, expectation, ontology suggestion) → verify → review, register + coverage, the two cycle figures (closed `<details>`)
 │   ├── metrics/               metric store — definition editor (params, validate, save / delete) + run panel
 │   ├── rules/                 ontology rules — run, counts, register; each rule as openCypher / SPARQL / SHACL + sample violations
@@ -47,6 +47,7 @@ web/
 │   ├── ScenarioHeader.tsx     Thin wrapper over PageHeader for scenario pages (letter + title + pipeline line)
 │   ├── CytoscapeView.tsx      Hardened graph viewer (dedupe/dangling-edge guards) — domain colour + shape, layered layout around the anchors, hover focus, detail card; legend + zoom buttons in a strip under the canvas
 │   ├── SchemaGraph.tsx        The 22 classes and their registry relationships as a graph (home, /schema)
+│   ├── SchemaViews.tsx        /schema — FieldList (properties of one class), ClassTables (every class), RelationTable (every relationship type), from `GET /api/ontology/schema`
 │   ├── DomainGlyph.tsx        A domain's graph mark (shape + colour) as a 12px glyph
 │   ├── MarkdownView.tsx       react-markdown wrapper
 │   ├── AgentSteps.tsx         Live chat turn: progress notes → tool cards → answer (ADR-013)
@@ -60,7 +61,7 @@ web/
 │   └── GuidedTour.tsx         Optional onboarding tour
 ├── lib/
 │   ├── api-base.ts            apiUrl() — single source of the `/api` prefix
-│   ├── api-client.ts          fetch helpers + SSE streamers (chat, eight_d, sse_stream) + `cqApi` / `metricsApi` / `rulesApi` (throw `ApiError`)
+│   ├── api-client.ts          fetch helpers + SSE streamers (chat, eight_d, sse_stream) + `ontologySchema` + `cqApi` / `metricsApi` / `rulesApi` (throw `ApiError`)
 │   ├── definitions.ts         failureOf() / cypherParams() / fmtCell() / fmtTime() / splitList() — shared by /cq, /metrics, /rules
 │   ├── agent-steps.ts         applyStepEvent() — folds a chat stream into text / tool steps (ADR-013)
 │   ├── chat-history.ts        historyFrom() / isCompleteStop() — client-held chat context (ADR-012)
@@ -138,6 +139,18 @@ web/
   class relationships come from `lib/ontology-meta.ts`; don't keep per-page
   copies. `tests/integration/test_web_ontology_meta.py` ties it to
   `ontology/registry.py` and the generated dataset
+- **Schema page (`/schema`)** — three tabs over one request. 「그래프」
+  renders from `lib/ontology-meta.ts` alone, so the canvas, the class
+  register and a class's relationships stay when the API fails; only the
+  「속성」 block shows the failure and 「다시 시도」. 「클래스와 속성」 and
+  「관계」 are `GET /api/ontology/schema` as tables. A property's type,
+  whether it is required, how it is stored and the relationship it becomes
+  are the API's (the registry joined with `data/schemas.py`): never type
+  them into the web. Direction is an arrow icon plus the button's
+  accessible name (「도착 클래스」 / 「출발 클래스」). Class cards are one
+  column with fixed column widths so the columns line up down the page;
+  the relationship table must fit a 1440 px screen without scrolling
+  sideways (edge properties wrap, nothing else does)
 - **Graph encoding** — a node's colour and shape are its domain (5 domains:
   BOM, supply chain, standards, quality, operations), from
   `lib/ontology-meta.ts`. Colour alone never carries the class: the legend

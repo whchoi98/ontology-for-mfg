@@ -30,6 +30,8 @@ type Phase = { name: string; detail?: string };
 type Sample = { label: string; persona: Persona };
 
 const CHAT_SAMPLES: Sample[] = [
+  // Answered from the metric store (metric_search, then metric_run on incidents_by_severity).
+  { label: "AMZN-PLANT-001 공장의 품질 인시던트 수는?",            persona: "quality" },
   { label: "AMZN-CMP-IC-00001 부품의 AEC-Q100 인증 상태 알려줘", persona: "engineer" },
   { label: "1차 협력사 중 OTD 95% 이상 + 단가 인하 가능 후보",   persona: "buyer" },
   { label: "INC-2026-0412 인시던트 8D 리포트 자동 작성",          persona: "quality" },

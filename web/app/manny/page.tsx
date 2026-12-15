@@ -45,6 +45,7 @@ const SAMPLE_QUERIES_BY_PERSONA: Record<Persona, string[]> = {
     'JEDEC JESD22 신뢰성 시험 기준 부품 매핑',
   ],
   quality: [
+    'AMZN-PLANT-001 공장의 품질 인시던트 수는?',
     'INC-2026-0412 인시던트 8D 리포트 자동 작성',
     'REACH-SVHC 위반 위험 부품 100개',
     '최근 30일 부적합 발생 Top 5 협력사',

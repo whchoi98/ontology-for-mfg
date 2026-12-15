@@ -56,7 +56,7 @@ export function SchemaGraph({ selected, onSelect, linkToObjects = false, height 
       height={height}
       detail={false}
       legendBy="domain"
-      hint={linkToObjects ? "클래스를 누르면 객체 목록으로 이동합니다" : "클래스를 누르면 관계를 표시합니다"}
+      hint={linkToObjects ? "클래스를 누르면 객체 목록으로 이동합니다" : "클래스를 누르면 관계와 속성을 표시합니다"}
     />
   );
 }
