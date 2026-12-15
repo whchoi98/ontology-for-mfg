@@ -20,7 +20,8 @@ Rebuild: this module needs infokit.py and buildkit.py of the aws-infographic ski
 icon bundle) in the same folder, plus the NanumSquareOTF and D2Coding fonts.
     python buildkit.py build cq_ontology_link:cq-ontology-link-ko
 The files land in build/ as <name>_16x9_{dark,light}.{svg,png}; copy them to docs/images/ as
-cq-ontology-link-ko-<theme>.<ext>.
+cq-ontology-link-ko-<theme>.<ext>. The `/cq` page shows the dark PNG: copy it to
+web/public/figures/ as well (tests/integration/test_web_figures.py fails when the two differ).
 """
 
 from infokit import (

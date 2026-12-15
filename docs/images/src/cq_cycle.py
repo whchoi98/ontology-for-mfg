@@ -16,7 +16,9 @@ Rebuild: this module needs infokit.py and buildkit.py of the aws-infographic ski
 icon bundle) in the same folder, plus the NanumSquareOTF and D2Coding fonts.
     python buildkit.py build cq_cycle:cq-cycle-ko
 The files land in build/ as cq-cycle-ko_16x9_{dark,light}.{svg,png}; copy them to docs/images/
-as cq-cycle-ko-<theme>.<ext>. The same-layout PowerPoint comes from pptkit.py of the skill:
+as cq-cycle-ko-<theme>.<ext>. The `/cq` page shows the dark PNG: copy it to web/public/figures/ as
+well (tests/integration/test_web_figures.py fails when the two differ). The same-layout
+PowerPoint comes from pptkit.py of the skill:
     python pptkit.py build --name cq-cycle-ko cq_cycle:cq-cycle-ko
 """
 

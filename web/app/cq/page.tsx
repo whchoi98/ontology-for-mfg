@@ -6,7 +6,7 @@
 // read out of the query (the `check` the API returns), never typed in by hand.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Play, Plus, Trash2, Wand2 } from "lucide-react";
+import { ChevronRight, Play, Plus, Trash2, Wand2 } from "lucide-react";
 import {
   cqApi,
   type CqCoverage, type CqDoc, type CqExpectation, type CqInput, type CqRunAll, type CqRunStatus,
@@ -131,6 +131,58 @@ function inputOf(d: Draft): CqInput {
 }
 
 type Busy = "save" | "suggest" | "run" | "runAll" | "status" | "comment" | "delete";
+
+// The two figures of this page's cycle. Each file under public/figures/ is a copy of
+// the dark PNG in docs/images/ (the docker context leaves docs/ out);
+// tests/integration/test_web_figures.py fails when a copy differs from its source.
+const FIGURE_PX = { width: 3840, height: 2160 };
+const FIGURES = [
+  {
+    src: "/figures/cq-cycle-ko-dark.png",
+    title: "CQ 사이클",
+    caption: "질문 한 건이 정의, 저장, 공유, 온톨로지 단계 검증, 데이터 단계 검증, 회귀 검증을 거치는 경로",
+    alt: "CQ 사이클의 상세 아키텍처. 브라우저 요청이 CloudFront와 ALB를 지나 api 서비스에 도착하고, api 서비스는 정의, 공유, 온톨로지 단계 검증, 데이터 단계 검증, 회귀와 커버리지 순서로 Aurora PostgreSQL과 Neptune을 사용한다",
+  },
+  {
+    src: "/figures/cq-ontology-link-ko-dark.png",
+    title: "CQ와 온톨로지 연결",
+    caption: "질문에서 클래스와 관계를 제안하고, 저장한 검증 질의에서 연결을 읽어 커버리지를 집계하는 경로",
+    alt: "CQ와 온톨로지 연결의 상세 아키텍처. api 서비스가 질문을 검사하고 클래스와 관계를 제안한 뒤 레지스트리와 대조하고, 저장한 검증 질의에서 연결을 추출해 커버리지를 집계한다",
+  },
+] as const;
+
+/** Closed until asked for, so the register and the editor stay on the first screen. */
+function Figures() {
+  return (
+    <details className="group card" data-testid="cq-figures">
+      <summary className="flex h-10 cursor-pointer list-none items-center gap-2 overflow-hidden px-4">
+        <ChevronRight className="h-4 w-4 shrink-0 text-ink-500 group-open:rotate-90" strokeWidth={1.5} aria-hidden />
+        <span className="shrink-0 whitespace-nowrap text-sm font-medium text-ink-100">그림으로 보기</span>
+        <span className="min-w-0 truncate text-xs text-ink-500">CQ 사이클, CQ와 온톨로지 연결</span>
+      </summary>
+      <div className="grid gap-4 px-4 pb-4 lg:grid-cols-2">
+        {FIGURES.map((f) => (
+          <figure key={f.src} className="space-y-2">
+            <a
+              href={f.src}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${f.title} 그림을 새 탭에서 크게 보기`}
+              className="block overflow-hidden rounded-md border border-ink-700 transition-colors hover:border-ink-500"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={f.src} alt={f.alt} {...FIGURE_PX} loading="lazy" decoding="async" className="block h-auto w-full" />
+            </a>
+            <figcaption className="text-xs leading-5 text-ink-400">
+              <span className="text-ink-100">{f.title}</span>
+              <span className="ml-2">{f.caption}</span>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 function Coverage({ coverage }: { coverage: CqCoverage }) {
   const uncovered = coverage.classes.filter((c) => c.cqs.length === 0);
@@ -466,8 +518,10 @@ export default function CqPage() {
         <p className="max-w-3xl text-sm leading-6 text-ink-400">
           역량 질문(Competency Question)은 온톨로지가 답해야 하는 업무 질문입니다. 질문마다 읽기 전용 검증 질의와
           기대 결과를 두고, 질의가 쓰는 클래스와 관계를 온톨로지 레지스트리와 대조합니다. 온톨로지를 바꾼 뒤에는
-          전체 검증으로 깨진 질문을 찾습니다.
+          전체 검증으로 실패하는 질문을 찾습니다.
         </p>
+
+        <Figures />
 
         <StoreNotice store={store} />
 

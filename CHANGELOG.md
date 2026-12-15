@@ -1,5 +1,25 @@
 # CHANGELOG.md
 
+## Unreleased — 2026-12-15 (CQ figures on /cq)
+
+The competency question page shows the two figures of its cycle. Only the
+web image changes; no API, IAM or CDK change.
+
+- Figures: `docs/images/cq-cycle-ko-*` (one CQ through define, store,
+  share, the ontology stage, the data stage, regression and coverage) and
+  `docs/images/cq-ontology-link-ko-*` (a suggestion request, then how a
+  saved query is tied to the registry and counted in the coverage).
+  Korean, dark and light, SVG and 2x PNG; drawn by the modules under
+  `docs/images/src/`, every value listed with its source in `sources.md`.
+- `/cq`: 「그림으로 보기」 under the introduction, closed until opened. Each
+  figure is a link to the full-size PNG in a new tab; nothing is fetched
+  while the section is closed.
+- The web serves copies (`web/public/figures/`, dark PNG) because the
+  docker context leaves `docs/` out.
+  `tests/integration/test_web_figures.py` fails when a copy differs from
+  its source or the page names a file that is not served.
+- `/cq` copy: 「깨진 질문」 is now 「실패하는 질문」.
+
 ## Unreleased — 2026-12-15 (architecture page · data stores page)
 
 Two ops pages in the sidebar's pipeline section. 「아키텍처와 동작 방식」

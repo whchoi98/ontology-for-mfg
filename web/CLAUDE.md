@@ -31,7 +31,7 @@ web/
 │   ├── ops/[area]/            ops console (architecture / resources / stores / ingest / guardrail / memory / eval / trace)
 │   ├── codegraph/             graphify code knowledge graph (iframe + fullscreen)
 │   ├── schema/                class relationship graph (SchemaGraph) + class detail panel + class register
-│   ├── cq/                    competency questions — define (question, query, expectation, ontology suggestion) → verify → review, register + coverage
+│   ├── cq/                    competency questions — define (question, query, expectation, ontology suggestion) → verify → review, register + coverage, the two cycle figures (closed `<details>`)
 │   ├── metrics/               metric store — definition editor (params, validate, save / delete) + run panel
 │   ├── rules/                 ontology rules — run, counts, register; each rule as openCypher / SPARQL / SHACL + sample violations
 │   ├── standards/             standards mapping table
@@ -78,6 +78,7 @@ web/
 │   └── types.ts               TradeLane, CytoscapeGraph, Persona, …
 ├── public/
 │   ├── logos/                 AWS + 3 demo brand SVGs for CompanyLogo
+│   ├── figures/               The two CQ figures `/cq` shows — copies of `docs/images/*-dark.png` (contract-tested)
 │   └── codegraph/             graphify output (graph.html, graph.json, …)
 ├── __tests__/                 vitest (jsdom) suites — pages, SSE, PDF, api-base
 ├── Dockerfile                 Next standalone runtime; copies public/ explicitly
@@ -243,6 +244,14 @@ web/
   a second click (「삭제 확인」) and is not offered on a seeded definition
   (`builtin`) — the API refuses it. Someone else's definition answers 403
   with the reason, shown like any other failure
+- **Figures on a page** — a figure built under `docs/images/` reaches the
+  web only as a copy in `public/figures/` (the docker context leaves
+  `docs/` out). Serve the dark 2x PNG, not the SVG: the SVG's text was
+  measured for fonts the viewer may not have. Keep it in a closed
+  `<details>` with `loading="lazy"` (nothing is fetched until it opens)
+  and link the image to the file itself, since a 1920-wide figure is not
+  readable at half a page. `tests/integration/test_web_figures.py` ties
+  each copy to its source and the page to the files
 - **Sample ids must exist in the graph** — sample chips, placeholders and
   `GuidedTour` use ids from `data/output/*.ndjson` (`AMZN-CMP-<TYPE>-<n>`,
   `AMZN-PLANT-0NN`, `INC-2026-NNNN`) whose data matches the label. An id
