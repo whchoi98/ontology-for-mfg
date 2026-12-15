@@ -32,6 +32,12 @@ class Settings(BaseModel):
     # App client that mints the mfg_id_token cookie — the ID token's `aud` must equal this.
     cognito_client_id: str = os.environ.get("COGNITO_CLIENT_ID", "422o42g8odcmv21860cu2jta4")
     cognito_region: str = "us-east-1"  # Edge stack region
+    # Name prefix of this deployment's AWS resources (`<project>-<env>`); the infra status
+    # page derives the ECS, Neptune and OpenSearch Serverless names from it.
+    resource_prefix: str = os.environ.get("MFG_RESOURCE_PREFIX", "ontology-mfg-dev")
+    # CloudFront distribution id. Empty: read from the SSM parameter EdgeStack writes
+    # (`/<prefix>/edge/distribution-id`, us-east-1).
+    cloudfront_distribution_id: str = os.environ.get("MFG_CLOUDFRONT_DISTRIBUTION_ID", "")
     log_level: str = os.environ.get("LOG_LEVEL", "INFO")
 
 

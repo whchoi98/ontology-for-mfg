@@ -136,7 +136,7 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   their registry relationships. Class metadata and graph colours come from
   `web/lib/ontology-meta.ts`, contract-tested against the registry.
 - 12 scenario pages + 22-class object explorer (`/objects/[type]`) +
-  5-area ops console (`/ops/[area]`) + code knowledge graph
+  6-area ops console (`/ops/[area]`) + code knowledge graph
   (`/codegraph`) + meta pages (schema / standards / validation).
 - **"Manny" floating chatbot** (`web/components/FloatingChat.tsx`,
   v0.5.4) — bottom-right launcher on every page; UA-branches to popup
@@ -167,6 +167,16 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   `ThreadPoolExecutor(max_workers=8)` parallelism — v0.5.0).
 - `/api/ops/trace` — last 200 tool_call events from the in-process
   ring buffer.
+- `/api/ops/resources` — state of the resources the demo runs on, shown at
+  `/ops/resources`: the two ECS services (tasks, rollout, task definition),
+  the Neptune and Aurora clusters (state, capacity range, current capacity
+  from CloudWatch `ServerlessDatabaseCapacity`), the OpenSearch Serverless
+  collection and its index count, the CloudFront distribution, the Cognito
+  user pool, and the models the API is configured to call. One describe
+  call per resource, in parallel under a 12 s deadline, kept 30 s per task;
+  a group that could not be read reports why instead of a value. The API
+  task role holds describe-only grants scoped to these resources
+  (`infra-cdk/CLAUDE.md`).
 
 ### CI / CD
 - `.github/workflows/ci.yml` — 3 parallel jobs on push / PR to main

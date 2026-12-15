@@ -97,6 +97,40 @@ export class ComputeStack extends Stack {
       resources: [`arn:aws:secretsmanager:${this.region}:${this.account}:secret:${prefix}-*`],
     }));
 
+    // ---- Infra status page (GET /api/ops/resources, api/services/infra_status.py) ----
+    // Describe-only reads of this deployment's own resources. The CloudFront and Cognito
+    // reads are granted in EdgeStack, next to the resources they name.
+    // Service ARNs are spelled out, not taken from the services: a reference would make
+    // the role's policy depend on the service that depends on the role.
+    this.apiTaskRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'InfraStatusEcsServices',
+      actions: ['ecs:DescribeServices'],
+      resources: ['api', 'web'].map((service) =>
+        `arn:aws:ecs:${this.region}:${this.account}:service/${prefix}-cluster/${prefix}-${service}`),
+    }));
+    // Neptune's management API is the RDS one, so one statement covers both clusters.
+    // Their identifiers start with the prefix (the Aurora one is CloudFormation-generated
+    // from the stack name).
+    this.apiTaskRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'InfraStatusDbClusters',
+      actions: ['rds:DescribeDBClusters'],
+      resources: [`arn:aws:rds:${this.region}:${this.account}:cluster:${prefix}-*`],
+    }));
+    // BatchGetCollection has no resource type; the collection name is a condition key.
+    this.apiTaskRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'InfraStatusSearchCollection',
+      actions: ['aoss:BatchGetCollection'],
+      resources: ['*'],
+      conditions: { StringEquals: { 'aoss:collection': `${prefix}-search` } },
+    }));
+    // GetMetricData has no resource-level permission: this is a read of any metric in the
+    // account. The page asks for ServerlessDatabaseCapacity of the two clusters only.
+    this.apiTaskRole.addToPolicy(new iam.PolicyStatement({
+      sid: 'InfraStatusCapacityMetric',
+      actions: ['cloudwatch:GetMetricData'],
+      resources: ['*'],
+    }));
+
     // ==== Loader task role (created by hand before CDK) — Titan v2 for search embeddings ====
     // Imported by name; CDK attaches a separate policy and leaves the role's own
     // LoaderPolicy (Neptune / AOSS / logs) untouched.
@@ -165,6 +199,8 @@ export class ComputeStack extends Stack {
         OPENSEARCH_HOST: cdk.Fn.select(2, cdk.Fn.split('/', cdk.Fn.importValue(`${prefix}-os-endpoint`))),
         BEDROCK_GUARDRAIL_ID: cdk.Fn.importValue(`${prefix}-guardrail-id`),
         AURORA_SECRET_ARN: cdk.Fn.importValue(`${prefix}-aurora-secret-arn`),
+        // The infra status page derives the ECS, Neptune and collection names from it.
+        MFG_RESOURCE_PREFIX: prefix,
       },
     });
 

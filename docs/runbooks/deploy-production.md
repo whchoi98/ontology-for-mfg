@@ -33,6 +33,11 @@ changes:
    ```bash
    aws cloudfront wait distribution-deployed --id <DIST_ID>
    ```
+   EdgeStack also writes the distribution id to SSM
+   (`/ontology-mfg-dev/edge/distribution-id`) and attaches
+   `ApiInfraStatusPolicy` to the API task role. Until that revision is
+   deployed, `/ops/resources` shows 「권한 없음」 on the CloudFront and
+   Cognito cards; nothing else depends on it.
 5. **Images** — `scripts/deploy.sh` (Procedure below).
 6. **Search index reload** (only when `data/load_search.py` or the
    registry's entry classes changed) — after the API image, never before:

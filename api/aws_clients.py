@@ -20,9 +20,9 @@ from api.config import settings
 _CREATE_LOCK = threading.Lock()
 
 
-def _client(service: str, **kwargs):
+def _client(service: str, region: str | None = None, **kwargs):
     with _CREATE_LOCK:
-        return boto3.client(service, region_name=settings.aws_region, **kwargs)
+        return boto3.client(service, region_name=region or settings.aws_region, **kwargs)
 
 
 # Bedrock calls are bounded in-process at 25s (`_BEDROCK_BUDGET_S`), but that
@@ -77,3 +77,51 @@ def dynamodb():
 @functools.lru_cache(maxsize=8)
 def cloudwatch_logs():
     return _client("logs")
+
+
+# Infra status page (api/services/infra_status.py): one describe call per resource, each
+# on its own thread under a shared deadline. No retry — the page is refreshed by hand, and
+# a retry would only make a blackholed endpoint outlast that deadline.
+_STATUS_CONFIG = Config(
+    connect_timeout=2,
+    read_timeout=4,
+    retries={"mode": "standard", "max_attempts": 1},
+)
+
+
+@functools.lru_cache(maxsize=8)
+def ecs():
+    return _client("ecs", config=_STATUS_CONFIG)
+
+
+@functools.lru_cache(maxsize=8)
+def rds():
+    """Management API of both the Aurora and the Neptune cluster (Neptune shares it)."""
+    return _client("rds", config=_STATUS_CONFIG)
+
+
+@functools.lru_cache(maxsize=8)
+def cloudwatch():
+    return _client("cloudwatch", config=_STATUS_CONFIG)
+
+
+@functools.lru_cache(maxsize=8)
+def opensearch_serverless():
+    return _client("opensearchserverless", config=_STATUS_CONFIG)
+
+
+# EdgeStack lives in us-east-1: the distribution, the user pool and the parameter that
+# names the distribution.
+@functools.lru_cache(maxsize=8)
+def cloudfront():
+    return _client("cloudfront", region=settings.cognito_region, config=_STATUS_CONFIG)
+
+
+@functools.lru_cache(maxsize=8)
+def cognito_idp():
+    return _client("cognito-idp", region=settings.cognito_region, config=_STATUS_CONFIG)
+
+
+@functools.lru_cache(maxsize=8)
+def ssm_edge():
+    return _client("ssm", region=settings.cognito_region, config=_STATUS_CONFIG)

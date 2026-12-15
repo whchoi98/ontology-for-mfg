@@ -96,6 +96,93 @@ describe('ComputeStack', () => {
     expect(neptuneActions.filter((a) => /Write|Delete|Reset|Start/.test(a))).toEqual([]);
   });
 
+  // GET /api/ops/resources (api/services/infra_status.py) describes the resources the demo
+  // runs on. Each read is pinned to this deployment; an action or a wildcard added here
+  // widens what the API task can learn about the rest of the account.
+  describe('infra status reads on the API task role', () => {
+    const apiStatements = (): any[] => {
+      const policies = Object.values(template.findResources('AWS::IAM::Policy')) as any[];
+      const api = policies.filter((p) =>
+        JSON.stringify(p.Properties.Roles ?? []).includes('ApiTaskRole12FAD4A7'));
+      expect(api).toHaveLength(1);
+      return api[0].Properties.PolicyDocument.Statement;
+    };
+    const statement = (sid: string) => apiStatements().find((s) => s.Sid === sid);
+
+    test('ECS: DescribeServices on the two services, by ARN', () => {
+      expect(statement('InfraStatusEcsServices')).toEqual({
+        Sid: 'InfraStatusEcsServices',
+        Effect: 'Allow',
+        Action: 'ecs:DescribeServices',
+        Resource: [
+          'arn:aws:ecs:ap-northeast-2:111111111111:service/ontology-mfg-dev-cluster/ontology-mfg-dev-api',
+          'arn:aws:ecs:ap-northeast-2:111111111111:service/ontology-mfg-dev-cluster/ontology-mfg-dev-web',
+        ],
+      });
+    });
+
+    test('clusters: DescribeDBClusters on identifiers that start with the prefix', () => {
+      expect(statement('InfraStatusDbClusters')).toEqual({
+        Sid: 'InfraStatusDbClusters',
+        Effect: 'Allow',
+        Action: 'rds:DescribeDBClusters',
+        Resource: 'arn:aws:rds:ap-northeast-2:111111111111:cluster:ontology-mfg-dev-*',
+      });
+    });
+
+    // BatchGetCollection takes no resource; without the condition it would describe any
+    // collection of the account by name.
+    test('collection: BatchGetCollection only for the collection named <prefix>-search', () => {
+      expect(statement('InfraStatusSearchCollection')).toEqual({
+        Sid: 'InfraStatusSearchCollection',
+        Effect: 'Allow',
+        Action: 'aoss:BatchGetCollection',
+        Resource: '*',
+        Condition: { StringEquals: { 'aoss:collection': 'ontology-mfg-dev-search' } },
+      });
+    });
+
+    test('metrics: GetMetricData alone, no other CloudWatch action', () => {
+      expect(statement('InfraStatusCapacityMetric')).toEqual({
+        Sid: 'InfraStatusCapacityMetric',
+        Effect: 'Allow',
+        Action: 'cloudwatch:GetMetricData',
+        Resource: '*',
+      });
+    });
+
+    // The account-wide grants of the role, all of them: Bedrock (models are chosen by
+    // configuration) and the metric read. A new unconditioned "*" has to be added here.
+    test('the only unconditioned Resource:* grants are Bedrock and the metric read', () => {
+      const open = apiStatements()
+        .filter((s) => ([] as string[]).concat(s.Resource).includes('*') && !s.Condition)
+        .flatMap((s) => ([] as string[]).concat(s.Action));
+      expect(open.sort()).toEqual([
+        'bedrock:ApplyGuardrail', 'bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream',
+        'bedrock:Retrieve', 'bedrock:RetrieveAndGenerate',
+        'cloudwatch:GetMetricData',
+      ]);
+    });
+
+    // CloudFront and Cognito are granted in EdgeStack on the exact distribution and pool.
+    test('no list, no write and no edge read comes from this stack', () => {
+      const actions = apiStatements().flatMap((s) => ([] as string[]).concat(s.Action));
+      const status = actions.filter((a) => /^(ecs|rds|aoss|cloudwatch|cloudfront|cognito-idp|ssm):/.test(a));
+      expect(status.sort()).toEqual([
+        'aoss:APIAccessAll', 'aoss:BatchGetCollection', 'cloudwatch:GetMetricData',
+        'ecs:DescribeServices', 'rds:DescribeDBClusters',
+      ]);
+    });
+
+    test('the API container is told the resource prefix the names derive from', () => {
+      const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
+      const api = defs.find((d) => d.Properties.Family === 'ontology-mfg-dev-api');
+      expect(api.Properties.ContainerDefinitions[0].Environment).toEqual(
+        expect.arrayContaining([{ Name: 'MFG_RESOURCE_PREFIX', Value: 'ontology-mfg-dev' }]),
+      );
+    });
+  });
+
   test('ALB listener with /api/* rule', () => {
     template.hasResourceProperties('AWS::ElasticLoadBalancingV2::ListenerRule', {
       Conditions: Match.arrayWith([

@@ -204,6 +204,94 @@ export type TraceEvent = {
 };
 export type TraceResponse = { events: TraceEvent[]; total: number };
 
+/** Why a group of `/ops/resources` has no answer. It is a state of its own — never
+ *  shown as an empty or a zero value. */
+export type ProbeError = "access_denied" | "not_configured" | "not_found" | "unreachable" | "error";
+
+export type EcsServiceStatus = {
+  name: string;
+  status?: string | null;
+  desired?: number | null;
+  running?: number | null;
+  pending?: number | null;
+  rollout_state?: string | null;
+  /** `family:revision` */
+  task_definition?: string | null;
+  /** ISO 8601, UTC */
+  deployed_at?: string | null;
+};
+export type ComputeStatus = {
+  cluster?: string | null;
+  services: EcsServiceStatus[];
+  error?: ProbeError | null;
+};
+export type ClusterStatus = {
+  identifier?: string | null;
+  engine?: string | null;
+  engine_version?: string | null;
+  status?: string | null;
+  capacity_unit: "NCU" | "ACU";
+  min_capacity?: number | null;
+  max_capacity?: number | null;
+  current_capacity?: number | null;
+  /** The cluster answered but its capacity metric did not. */
+  current_capacity_error?: ProbeError | null;
+  iam_auth?: boolean | null;
+  encrypted?: boolean | null;
+  error?: ProbeError | null;
+};
+export type SearchStatus = {
+  collection?: string | null;
+  status?: string | null;
+  type?: string | null;
+  standby_replicas?: string | null;
+  index?: string | null;
+  doc_count?: number | null;
+  /** The collection answered but the index count did not (or the other way round). */
+  doc_count_error?: ProbeError | null;
+  error?: ProbeError | null;
+};
+export type EdgeStatus = {
+  status?: string | null;
+  enabled?: boolean | null;
+  domain_name?: string | null;
+  aliases: string[];
+  price_class?: string | null;
+  http_version?: string | null;
+  error?: ProbeError | null;
+};
+export type AuthStatus = {
+  pool_id?: string | null;
+  pool_name?: string | null;
+  estimated_users?: number | null;
+  mfa?: string | null;
+  error?: ProbeError | null;
+};
+/** What the API is configured to call — settings, not a live read. */
+export type AiStatus = {
+  chat_model: string;
+  chat_effort: string;
+  haiku_model: string;
+  embed_model: string;
+  rerank_model?: string | null;
+  guardrail_id?: string | null;
+  guardrail_version?: string | null;
+  kb_id?: string | null;
+};
+export type InfraStatus = {
+  /** ISO 8601, UTC — when the reads ran (the API keeps a result for `cache_ttl_s`). */
+  checked_at: string;
+  cache_ttl_s: number;
+  compute: ComputeStatus;
+  graph: ClusterStatus;
+  documents: ClusterStatus;
+  search: SearchStatus;
+  edge: EdgeStatus;
+  auth: AuthStatus;
+  ai: AiStatus;
+};
+
+export const opsResources = () => getJson<InfraStatus>(`/ops/resources`);
 export const opsIngest = () => getJson<IngestStatus>(`/ops/ingest`);
 export const opsGuardrail = (minutes = 60, limit = 40) =>
   getJson<GuardrailResponse>(`/ops/guardrail?minutes=${minutes}&limit=${limit}`);

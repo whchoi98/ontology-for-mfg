@@ -2,7 +2,7 @@
 
 Next.js 16 App Router frontend (React 19, Turbopack builds, Tailwind CSS 4). Dark-theme
 dashboard for the 12 manufacturing scenarios + 22-class object explorer +
-competency-question / metric-store / rule pages + 5-area ops console + code
+competency-question / metric-store / rule pages + 6-area ops console + code
 knowledge graph view + global "Manny" floating chatbot.
 
 ## Layout
@@ -28,7 +28,7 @@ web/
 │   ├── esg/                   K — ESG / CBAM
 │   ├── pdm/                   L — sensor list + threshold alarms (readings simulated → "시뮬레이션 값")
 │   ├── objects/[type]/        22-class explorer with 1-hop subgraph
-│   ├── ops/[area]/            ops console (ingest / guardrail / memory / eval / trace)
+│   ├── ops/[area]/            ops console (resources / ingest / guardrail / memory / eval / trace)
 │   ├── codegraph/             graphify code knowledge graph (iframe + fullscreen)
 │   ├── schema/                class relationship graph (SchemaGraph) + class detail panel + class register
 │   ├── cq/                    competency questions — define (question, query, expectation, ontology suggestion) → verify → review, register + coverage
@@ -50,7 +50,7 @@ web/
 │   ├── DomainGlyph.tsx        A domain's graph mark (shape + colour) as a 12px glyph
 │   ├── MarkdownView.tsx       react-markdown wrapper
 │   ├── AgentSteps.tsx         Live chat turn: progress notes → tool cards → answer (ADR-013)
-│   ├── KpiStrip.tsx           Row of figures (insights, rfm, esg, pdm, lane, rules) — one column per figure
+│   ├── KpiStrip.tsx           Row of figures (insights, rfm, esg, pdm, lane, rules, ops/resources) — one column per figure
 │   ├── StoreNotice.tsx        "Nothing here is kept" notice — renders only for `store: "memory"` (/cq, /metrics)
 │   ├── OntologyCheck.tsx      A saved query's link to the ontology (classes, relationships, names the registry lacks) + ProblemList (a 422's reasons)
 │   ├── SCMMap.tsx             Lane map for /lane
@@ -252,6 +252,17 @@ web/
   generated global `PageProps<'/route'>` helper: CI runs `tsc` before
   `next build`, when `.next/types` doesn't exist yet. Tests pass
   `Promise.resolve({...})` inside `<Suspense>` + `await act(...)`.
+- **Infra status (`/ops/resources`)** — one card per resource group of
+  `GET /api/ops/resources`. A group with `error` is that state: the card
+  shows the reason (「권한 없음」, 「설정 없음」, 「찾을 수 없음」, 「응답 없음」,
+  「조회 실패」) and its figure is a dash with the reason under it — never
+  `0 / 0` or `0 NCU`. A cluster or collection that answered while its
+  metric or count did not keeps its state badge and marks only that row
+  (`current_capacity_error`, `doc_count_error`). AWS state names are shown
+  as sent; the badge tone is ok for the steady state, bad for a failed
+  one, warn in between. The Bedrock card is configuration and says so.
+  Times are the viewer's zone (`fmtLocal`); the API keeps a result 30 s, so
+  a refresh inside that shows the same `checked_at`
 - **Nullable API metrics** — Neptune-backed rows can omit fields or carry
   `null` (e.g. real SUPPLIED_BY rows have no stock / defect ppm / price delta;
   price, lead time, OTD, MOQ may be null). Never call `.toFixed()` /
@@ -273,7 +284,7 @@ web/
   - 온톨로지 (Ontology) — schema · 역량 질문 (CQ) · 지표 저장소 · 규칙 검증 ·
     standards · validation · 코드 지식 그래프
   - 객체 탐색 (Knowledge Graph) — 22 classes, generated from `lib/ontology-meta.ts`
-  - 파이프라인 (Ops) — 5 ops areas
+  - 파이프라인 (Ops) — 인프라 자원 상태 first, then the 5 pipeline areas
 
 ## Gotchas
 
