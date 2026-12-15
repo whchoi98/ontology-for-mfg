@@ -1,11 +1,51 @@
 # CHANGELOG.md
 
+## Unreleased — 2026-12-15 (architecture page · data stores page)
+
+Two ops pages in the sidebar's pipeline section. 「아키텍처와 동작 방식」
+(`/ops/architecture`), first in the section, is a map of the deployed
+components on which seven flows are shown one step at a time.
+「데이터 저장소」 (`/ops/stores`), after 「인프라 자원 상태」, shows what
+Neptune, OpenSearch Serverless and Aurora PostgreSQL hold. No IAM or CDK
+change: only the api and web images change.
+
+- Architecture map: 17 components, 19 lines and 2 zones, declared as data
+  in `web/lib/architecture-flow.ts` and drawn as SVG by
+  `web/components/ArchitectureFlow.tsx`. A flow lights its components. A
+  step moves dashes along its lines in the direction of the call, and back
+  along the same line for an answer. Play advances one step every 3.2 s
+  and stops on the last one. With `prefers-reduced-motion` the lines stay
+  solid and the arrowhead gives the direction.
+- Flows: request path, login, chat agent, semantic search, 8D report, saved
+  queries, data load (4 to 7 steps each). A step says what the code does
+  and quotes its limits; the table under the map lists what each component
+  does and the files that define it.
+- Nodes carry the state from `GET /api/ops/resources` (running tasks,
+  cluster state and capacity, index count). A group that was not read shows
+  its reason, and the map renders without the status.
+- `GET /api/ops/stores` (`api/services/store_contents.py`): from Neptune,
+  through the read-only gateway, nodes per class with a sample id and edges
+  per relationship type; from the search index, documents per class, the
+  vector field and five sample documents (id, class, name, text); from the
+  document store, definitions per kind, competency questions per review
+  status and the five most recently changed definitions.
+- Each store answers on its own, and so does each secondary read of the
+  search index. When Neptune cannot be asked the generated dataset is
+  counted in its place and the answer says so (`source: "dataset"`). A
+  store that was not read shows its reason and dashes, not zero.
+- Reads run in parallel under a 12 s deadline; the result is kept 30 s per
+  task. No vector, endpoint, ARN, author or owner is returned.
+- Checked in a browser against the local API (dataset stand-in, memory
+  store) and against mocked answers of the production shape. The answers
+  of the live Neptune and OpenSearch Serverless reads have not been
+  observed: both are reachable only from inside the VPC.
+
 ## Unreleased — 2026-12-15 (infra resource status)
 
 A sixth ops page, 「인프라 자원 상태」 (`/ops/resources`), first in the
 sidebar's pipeline section: what the demo runs on and the state it is in.
-Not deployed. The page needs IAM grants in two stacks: EdgeStack, then
-ComputeStack with the images (`docs/runbooks/deploy-production.md`).
+Deployed 2026-12-15. The page needs IAM grants in two stacks: EdgeStack,
+then ComputeStack with the images (`docs/runbooks/deploy-production.md`).
 
 - `GET /api/ops/resources` (`api/services/infra_status.py`): the two ECS
   services (running / desired tasks, rollout state, task definition, deploy

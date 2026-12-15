@@ -202,7 +202,7 @@ describe("/ops/resources", () => {
     expect(h.opsResources).toHaveBeenCalledTimes(2);
   });
 
-  it("is the first entry of the pipeline section in the sidebar", () => {
+  it("sits in the pipeline section of the sidebar, between the architecture and the stores pages", () => {
     render(<Sidebar />);
 
     const link = screen.getByRole("link", { name: "인프라 자원 상태" });
@@ -210,7 +210,8 @@ describe("/ops/resources", () => {
     expect(link.getAttribute("aria-current")).toBe("page");
     const section = link.closest("ul") as HTMLElement;
     expect(within(section).getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "인프라 자원 상태", "데이터 적재", "가드레일", "메모리 히스토리", "평가 결과", "도구 호출 트레이스",
+      "아키텍처와 동작 방식", "인프라 자원 상태", "데이터 저장소",
+      "데이터 적재", "가드레일", "메모리 히스토리", "평가 결과", "도구 호출 트레이스",
     ]);
   });
 });

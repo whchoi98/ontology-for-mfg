@@ -310,6 +310,14 @@
 
   /* Menus and popovers: fade and rise 6px from where they open. */
   .pop-in { animation: pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+  /* The architecture map (/ops/architecture): the call of the step being shown
+     moves along its line, toward the callee (`flow-fwd`) or back with the answer
+     (`flow-back`). The arrowhead carries the direction when motion is reduced. */
+  .flow-fwd,
+  .flow-back { stroke-dasharray: 8 6; }
+  .flow-fwd  { animation: flow-fwd 0.8s linear infinite; }
+  .flow-back { animation: flow-back 0.8s linear infinite; }
 }
 
 @keyframes pop-in {
@@ -317,9 +325,15 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 
+/* One dash period (8 + 6) per cycle, so the loop has no seam. */
+@keyframes flow-fwd  { to { stroke-dashoffset: -14; } }
+@keyframes flow-back { to { stroke-dashoffset: 14; } }
+
 @media (prefers-reduced-motion: reduce) {
   .pop-in { animation: none; }
   .btn:active:not(:disabled) { transform: none; }
+  .flow-fwd,
+  .flow-back { animation: none; stroke-dasharray: none; }
 }
 
 /* Chat / insights answer rendering */

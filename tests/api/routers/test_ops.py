@@ -150,3 +150,82 @@ def test_resources_declares_its_response_schema():
     paths = TestClient(app).get("/openapi.json").json()["paths"]
     schema = paths["/api/ops/resources"]["get"]["responses"]["200"]["content"]["application/json"]
     assert schema["schema"] == {"$ref": "#/components/schemas/InfraStatus"}
+
+
+# ─── /ops/stores ────────────────────────────────────────────────────────────
+
+
+def _store_contents():
+    from api.services import store_contents as sc
+
+    return sc.StoreContents(
+        checked_at="2026-12-15T04:12:08+00:00",
+        cache_ttl_s=30,
+        graph=sc.GraphContents(
+            source="dataset",
+            source_reason="not_configured",
+            nodes=3,
+            edges=2,
+            classes=[
+                sc.ClassCount(
+                    label="Component",
+                    ko="부품",
+                    entry=True,
+                    count=3,
+                    sample_id="AMZN-CMP-MLCC-0001",
+                )
+            ],
+            relationships=[
+                sc.RelationshipCount(
+                    rel="SUPPLIED_BY", sources=["Component"], targets=["Supplier"], count=2
+                )
+            ],
+        ),
+        search=sc.SearchContents(index="mfg-search", error="access_denied"),
+        documents=sc.DocumentContents(
+            store="memory",
+            total=1,
+            kinds=[sc.KindCount(kind="cq", count=1)],
+            cq_status={"draft": 1},
+            recent=[sc.RecentDocument(kind="cq", id="CQ-0001", name="질문", version=1)],
+        ),
+    )
+
+
+def test_stores_serves_every_store_with_its_reason():
+    """The route is the collected contents as they are: a store that could not be read
+    keeps its `error`, a graph counted from the dataset says so, and the answer is
+    still a 200."""
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    with patch("api.routers.ops.store_contents.collect", return_value=_store_contents()) as collect:
+        resp = TestClient(app).get("/api/ops/stores")
+
+    assert resp.status_code == 200
+    collect.assert_called_once_with()
+    body = resp.json()
+    assert set(body) == {"checked_at", "cache_ttl_s", "graph", "search", "documents"}
+    assert (body["graph"]["source"], body["graph"]["source_reason"]) == (
+        "dataset",
+        "not_configured",
+    )
+    assert body["graph"]["classes"][0] == {
+        "label": "Component", "ko": "부품", "entry": True, "count": 3, "sample_id": "AMZN-CMP-MLCC-0001",
+    }  # fmt: skip
+    assert body["graph"]["relationships"][0]["targets"] == ["Supplier"]
+    # Not read is null, never a zero.
+    assert (body["search"]["error"], body["search"]["documents"]) == ("access_denied", None)
+    assert (body["documents"]["store"], body["documents"]["cq_status"]) == ("memory", {"draft": 1})
+    assert body["documents"]["recent"][0]["updated_at"] is None
+
+
+def test_stores_declares_its_response_schema():
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+
+    paths = TestClient(app).get("/openapi.json").json()["paths"]
+    schema = paths["/api/ops/stores"]["get"]["responses"]["200"]["content"]["application/json"]
+    assert schema["schema"] == {"$ref": "#/components/schemas/StoreContents"}

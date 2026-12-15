@@ -2,7 +2,7 @@
 
 Next.js 16 App Router frontend (React 19, Turbopack builds, Tailwind CSS 4). Dark-theme
 dashboard for the 12 manufacturing scenarios + 22-class object explorer +
-competency-question / metric-store / rule pages + 6-area ops console + code
+competency-question / metric-store / rule pages + 8-area ops console + code
 knowledge graph view + global "Manny" floating chatbot.
 
 ## Layout
@@ -28,7 +28,7 @@ web/
 │   ├── esg/                   K — ESG / CBAM
 │   ├── pdm/                   L — sensor list + threshold alarms (readings simulated → "시뮬레이션 값")
 │   ├── objects/[type]/        22-class explorer with 1-hop subgraph
-│   ├── ops/[area]/            ops console (resources / ingest / guardrail / memory / eval / trace)
+│   ├── ops/[area]/            ops console (architecture / resources / stores / ingest / guardrail / memory / eval / trace)
 │   ├── codegraph/             graphify code knowledge graph (iframe + fullscreen)
 │   ├── schema/                class relationship graph (SchemaGraph) + class detail panel + class register
 │   ├── cq/                    competency questions — define (question, query, expectation, ontology suggestion) → verify → review, register + coverage
@@ -51,7 +51,10 @@ web/
 │   ├── MarkdownView.tsx       react-markdown wrapper
 │   ├── AgentSteps.tsx         Live chat turn: progress notes → tool cards → answer (ADR-013)
 │   ├── KpiStrip.tsx           Row of figures (insights, rfm, esg, pdm, lane, rules, ops/resources) — one column per figure
-│   ├── StoreNotice.tsx        "Nothing here is kept" notice — renders only for `store: "memory"` (/cq, /metrics)
+│   ├── StoreNotice.tsx        "Nothing here is kept" notice — renders only for `store: "memory"` (/cq, /metrics, ops/stores)
+│   ├── OpsParts.tsx           Parts the ops pages share: Section, Stat, StateBadge, ReasonNotice, RefreshButton, fmtLocal / fmtCount
+│   ├── ArchitectureFlow.tsx   /ops/architecture — the component map as SVG, flow buttons, step playback, component table
+│   ├── StoresView.tsx         /ops/stores — one card per data store, then what it holds as tables
 │   ├── OntologyCheck.tsx      A saved query's link to the ontology (classes, relationships, names the registry lacks) + ProblemList (a 422's reasons)
 │   ├── SCMMap.tsx             Lane map for /lane
 │   └── GuidedTour.tsx         Optional onboarding tour
@@ -66,6 +69,8 @@ web/
 │   ├── persona-context.tsx    useActivePersona() — drives 12 scenarios; follows `storage` events from other tabs / Manny
 │   ├── use-latest-request.ts  useLatestRequest() — "latest request wins" guard for the form pages
 │   ├── input-limits.ts        maxLength for free-text inputs — mirrors the API's Field(max_length) (contract-tested)
+│   ├── architecture-flow.ts   /ops/architecture as data: 17 nodes, 19 lines, 7 flows with their copy + pure state functions (flowState / stepState / nodeState / liveValues)
+│   ├── probe-reason.ts        REASON — the Korean text of each `ProbeError` (short + detail), shared by the ops pages and the map
 │   ├── graph-layout.ts        layoutNeighbourhood() — pure geometry for an instance graph: anchors in the middle, incoming left / outgoing right; columns, stacked or outline by fit
 │   ├── ontology-meta.ts       22 classes (Korean name, domain, icon, node count), 5 domains (colour + shape), class relationships — mirrors the registry (contract-tested)
 │   ├── demo-plants.ts         Plant choices for K / L — real ids from data/synthetic/plants.py
@@ -116,7 +121,9 @@ web/
     via `next/font` in `layout.tsx`; ids, counts and pipeline lines are mono
   - motion: `transition-colors` / `transition-opacity` only (never
     `transition-all`), one easing (set in `@theme`); `animate-pulse-soft`
-    only on something live (a stream in progress)
+    only on something live (a stream in progress). The one other moving
+    thing is the line of the step being shown on the architecture map
+    (`flow-fwd` / `flow-back`, off under `prefers-reduced-motion`)
 - **The part tag** — `part-tag` (mono chip with a punched hole) is worn by
   entity ids and standard codes, and by nothing else. It is the one
   signature detail of this UI. A CQ id, a metric id and a rule id name a
@@ -263,6 +270,31 @@ web/
   one, warn in between. The Bedrock card is configuration and says so.
   Times are the viewer's zone (`fmtLocal`); the API keeps a result 30 s, so
   a refresh inside that shows the same `checked_at`
+- **Architecture map (`/ops/architecture`)** — the map is data, not a
+  drawing: nodes, lines (explicit right-angle corner points), flows and
+  every sentence live in `lib/architecture-flow.ts`; `ArchitectureFlow.tsx`
+  only turns the state the pure functions return into classes. What is
+  shown is, in this order, the picked node, the picked step, else the
+  flow as a whole. A new component is a node, its lines and at least one
+  step that uses them: `__tests__/architecture-flow.test.ts` fails on a
+  node or line no flow uses, a line that does not run at right angles
+  from outline to outline, a line through a node, and overlapping nodes.
+  Direction is the arrowhead (it moves to the other end for an answer)
+  plus marching dashes; reduced motion keeps the arrowhead only. The
+  controls and the name of the step sit above the map, so a step is
+  picked and seen on one screen. The copy states what the code does and
+  quotes its limits (rounds, timeouts, row caps): change it with the
+  code. Node values come from `opsResources()`; the map renders without
+  them
+- **Stores (`/ops/stores`)** — one card per store of
+  `GET /api/ops/stores` (what it is in one sentence, four figures, the
+  screens that read it), then what it holds as tables. The infra status
+  rule applies: a store or one of its secondary reads with `error` shows
+  the reason and dashes, never zero. `source: "dataset"` (Neptune could
+  not be asked, the generated dataset was counted) wears the
+  「생성 데이터셋 기준」 badge and a notice; `store: "memory"` wears
+  「메모리로 동작 중」 and `StoreNotice`. Sample ids wear `part-tag`; a
+  vector is never shown
 - **Nullable API metrics** — Neptune-backed rows can omit fields or carry
   `null` (e.g. real SUPPLIED_BY rows have no stock / defect ppm / price delta;
   price, lead time, OTD, MOQ may be null). Never call `.toFixed()` /
@@ -284,7 +316,8 @@ web/
   - 온톨로지 (Ontology) — schema · 역량 질문 (CQ) · 지표 저장소 · 규칙 검증 ·
     standards · validation · 코드 지식 그래프
   - 객체 탐색 (Knowledge Graph) — 22 classes, generated from `lib/ontology-meta.ts`
-  - 파이프라인 (Ops) — 인프라 자원 상태 first, then the 5 pipeline areas
+  - 파이프라인 (Ops) — 아키텍처와 동작 방식 · 인프라 자원 상태 · 데이터 저장소,
+    then the 5 pipeline areas
 
 ## Gotchas
 
