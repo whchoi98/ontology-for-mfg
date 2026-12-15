@@ -195,6 +195,12 @@ def _iso(when: _dt.datetime | None) -> str | None:
     return when.astimezone(_dt.UTC).isoformat(timespec="seconds")
 
 
+# For the other ops read (services/store_contents.py): a failed read there gets the
+# same reason, decided the same way.
+Skip = _Skip
+reason_of = _reason
+
+
 # ─── compute ────────────────────────────────────────────────────────────────
 
 

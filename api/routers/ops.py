@@ -1,4 +1,4 @@
-"""Ops console — /api/ops/{ingest,guardrail,memory,eval,trace,resources}.
+"""Ops console — /api/ops/{ingest,guardrail,memory,eval,trace,resources,stores}.
 
 Read-only telemetry for the demo's "what's actually running" panel. Mirrors
 the contract used by the retail variant so the web frontend's per-area views
@@ -12,6 +12,8 @@ can be reused with mfg-specific labels:
   • eval      — 30 mfg wow-query pass/fail scoreboard, cached 10 min
   • trace     — in-process tool-call ring buffer from agent service
   • resources — state of the AWS resources the demo runs on (services/infra_status.py)
+  • stores    — what the graph, the search index and the document store hold
+                (services/store_contents.py)
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from api.aws_clients import cloudwatch_logs
 from api.aws_clients import dynamodb as _ddb_client
 from api.config import settings
 from api.services import agent as agent_svc
-from api.services import infra_status
+from api.services import infra_status, store_contents
 from api.services.neptune import get_neptune
 from api.services.search import get_search
 
@@ -535,3 +537,15 @@ def resources() -> infra_status.InfraStatus:
     distribution and the user pool, plus the models the API is configured to call.
     A group that could not be read carries the reason in `error`; kept 30 s per task."""
     return infra_status.collect()
+
+
+# ─── /ops/stores ────────────────────────────────────────────────────────────
+
+
+@router.get("/ops/stores", response_model=store_contents.StoreContents)
+def stores() -> store_contents.StoreContents:
+    """What the three data stores hold: classes and relationship types of the graph,
+    documents of the search index, definitions in the document store. A store that
+    could not be read carries the reason in `error`; a graph that could not be asked
+    is counted from the generated dataset (`source: "dataset"`). Kept 30 s per task."""
+    return store_contents.collect()

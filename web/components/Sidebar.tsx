@@ -6,7 +6,7 @@ import {
   Home, Search, MessageSquare, BarChart3, FileSearch, ShieldCheck,
   ArrowLeftRight, Wallet, Truck, TrendingUp, ClipboardList, Leaf,
   Activity, GitBranch, BookOpen, Database, Brain, ListTree,
-  ClipboardCheck, Code2, CircleHelp, Gauge, Scale, Server, type LucideIcon,
+  ClipboardCheck, Code2, CircleHelp, Gauge, Scale, Server, Workflow, Layers, type LucideIcon,
 } from 'lucide-react';
 
 import { CLASSES } from '@/lib/ontology-meta';
@@ -67,7 +67,9 @@ const SECTIONS: Section[] = [
   {
     title: '파이프라인',
     items: [
+      { href: '/ops/architecture', icon: Workflow, label: '아키텍처와 동작 방식' },
       { href: '/ops/resources', icon: Server,      label: '인프라 자원 상태' },
+      { href: '/ops/stores',    icon: Layers,      label: '데이터 저장소' },
       { href: '/ops/ingest',    icon: Database,    label: '데이터 적재' },
       { href: '/ops/guardrail', icon: ShieldCheck, label: '가드레일' },
       { href: '/ops/memory',    icon: Brain,       label: '메모리 히스토리' },

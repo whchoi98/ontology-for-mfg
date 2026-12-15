@@ -11,10 +11,18 @@ import {
 } from "@/lib/api-client";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiStrip } from "@/components/KpiStrip";
+import { ArchitectureView } from "@/components/ArchitectureFlow";
+import { StoresView } from "@/components/StoresView";
+import {
+  REASON, StateBadge, ReasonNotice, fmtLocal, countOf, fmtCount,
+  Section, Stat, ErrorBox, RefreshButton,
+} from "@/components/OpsParts";
 
 // `ko` is the page title, `desc` the quiet line after it in the header.
 const META: Record<string, { ko: string; desc: string }> = {
+  architecture: { ko: "아키텍처와 동작 방식", desc: "배포된 구성 요소와 요청이 처리되는 순서" },
   resources: { ko: "인프라 자원 상태",    desc: "ECS, Neptune, Aurora, OpenSearch Serverless, CloudFront, Cognito의 현재 상태와 Bedrock 모델 설정" },
+  stores:    { ko: "데이터 저장소",       desc: "Neptune, OpenSearch Serverless, Aurora PostgreSQL에 지금 저장된 내용" },
   ingest:    { ko: "데이터 적재",         desc: "Neptune 노드/엣지 + OpenSearch 인덱스 카운트" },
   guardrail: { ko: "가드레일",            desc: "Bedrock Guardrail 4 토픽 (IP·경쟁사·규제·유해화학) + intervention 로그" },
   memory:    { ko: "메모리 히스토리",     desc: "세션 메모리 (DynamoDB) · memory_save 도구가 저장한 세션별 사실" },
@@ -30,7 +38,9 @@ export default function OpsPage({ params }: { params: Promise<{ area: string }> 
     <div className="min-h-screen flex flex-col">
       <PageHeader title={meta.ko} meta={meta.desc} />
       <div className="flex-1 mx-auto w-full max-w-6xl px-6 pt-6 pb-20">
+        {area === "architecture" && <ArchitectureView />}
         {area === "resources" && <ResourcesView />}
+        {area === "stores" && <StoresView />}
         {area === "ingest" && <IngestView />}
         {area === "guardrail" && <GuardrailView />}
         {area === "memory" && <MemoryView />}
@@ -45,28 +55,6 @@ export default function OpsPage({ params }: { params: Promise<{ area: string }> 
 }
 
 // ─── Resources ─────────────────────────────────────────────────────────────
-// A group the API could not read carries the reason; it is shown as that state.
-const REASON: Record<ProbeError, { short: string; detail: string }> = {
-  access_denied:  { short: "권한 없음",    detail: "권한 없음: API 태스크 역할에 이 자원을 조회할 권한이 없습니다." },
-  not_configured: { short: "설정 없음",    detail: "설정 없음: API에 이 자원의 위치가 설정되지 않아 조회하지 않았습니다." },
-  not_found:      { short: "찾을 수 없음", detail: "찾을 수 없음: 이 이름의 자원이 없습니다." },
-  unreachable:    { short: "응답 없음",    detail: "응답 없음: 제한 시간 안에 AWS API가 응답하지 않았습니다." },
-  error:          { short: "조회 실패",    detail: "조회 실패: API 로그에서 원인을 확인하세요." },
-};
-
-type Tone = "ok" | "warn" | "bad";
-const BADGE: Record<Tone, string> = { ok: "badge badge-ok", warn: "badge badge-warn", bad: "badge badge-bad" };
-/** The tone of an AWS state name: the steady state is ok, a failed one bad, anything
- *  in between (creating, modifying, a rollout in progress) is a warning. */
-function toneOf(state: string, steady: string[]): Tone {
-  if (steady.includes(state)) return "ok";
-  return /fail|inaccessible|incompatible|inactive/i.test(state) ? "bad" : "warn";
-}
-function StateBadge({ state, steady }: { state?: string | null; steady: string[] }) {
-  if (!state) return <span className="text-ink-500">—</span>;
-  return <span className={BADGE[toneOf(state, steady)]}>{state}</span>;
-}
-
 const TH = "h-9 px-4 text-left text-xs text-ink-500 font-normal whitespace-nowrap";
 const TH_NUM = "h-9 px-4 text-right text-xs text-ink-500 font-normal whitespace-nowrap";
 
@@ -289,9 +277,6 @@ function ResourceCard({ title, sub, badge, reason, note, rows }: {
     </section>
   );
 }
-function ReasonNotice({ reason }: { reason: ProbeError }) {
-  return <div role="status" className="notice notice-warn">{REASON[reason].detail}</div>;
-}
 function yesNo(v: boolean | null | undefined): string | null {
   return v == null ? null : v ? "사용" : "사용 안 함";
 }
@@ -305,15 +290,6 @@ function capacityRange(c: ClusterStatus): string | null {
   if (c.min_capacity == null || c.max_capacity == null) return null;
   return `${c.min_capacity} ~ ${c.max_capacity} ${c.capacity_unit}`;
 }
-/** An ISO time from the API (UTC) in the viewer's time zone: `YYYY-MM-DD HH:MM:SS`. */
-function fmtLocal(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-
 // ─── Ingest ────────────────────────────────────────────────────────────────
 function IngestView() {
   const [data, setData] = useState<IngestStatus | null>(null);
@@ -650,50 +626,3 @@ function TraceView() {
 
 // ─── shared bits ───────────────────────────────────────────────────────────
 /** A count as the API sent it — a failed or partial query can leave it null. */
-function countOf(v: unknown): number {
-  return typeof v === "number" && Number.isFinite(v) ? v : 0;
-}
-function fmtCount(v: unknown): string {
-  return typeof v === "number" && Number.isFinite(v) ? v.toLocaleString() : "—";
-}
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="label mb-2">{title}</h2>
-      {children}
-    </section>
-  );
-}
-/** A count tile: mono label over the figure. `mono` is for a value that is a
- *  name (an index), not a number. */
-function Stat({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="card p-3">
-      <div className="font-mono text-2xs text-ink-500 truncate">{label}</div>
-      <div
-        className={
-          mono
-            ? "mt-1 text-lg font-medium text-ink-100 truncate font-mono"
-            : "mt-1 text-lg font-medium text-ink-100 truncate"
-        }
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-function ErrorBox({ msg }: { msg: string }) {
-  return (
-    <div role="alert" className="notice notice-bad">
-      {msg}
-    </div>
-  );
-}
-function RefreshButton({ onClick, loading }: { onClick: () => void; loading: boolean }) {
-  return (
-    <button onClick={onClick} disabled={loading} className="btn btn-secondary">
-      <RefreshCcw strokeWidth={1.5} />
-      {loading ? "로딩…" : "새로고침"}
-    </button>
-  );
-}

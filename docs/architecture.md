@@ -136,7 +136,8 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   their registry relationships. Class metadata and graph colours come from
   `web/lib/ontology-meta.ts`, contract-tested against the registry.
 - 12 scenario pages + 22-class object explorer (`/objects/[type]`) +
-  6-area ops console (`/ops/[area]`) + code knowledge graph
+  8-area ops console (`/ops/[area]`: architecture map, infra status,
+  data stores, ingest, guardrail, memory, eval, trace) + code knowledge graph
   (`/codegraph`) + meta pages (schema / standards / validation).
 - **"Manny" floating chatbot** (`web/components/FloatingChat.tsx`,
   v0.5.4) — bottom-right launcher on every page; UA-branches to popup
@@ -177,6 +178,19 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   a group that could not be read reports why instead of a value. The API
   task role holds describe-only grants scoped to these resources
   (`infra-cdk/CLAUDE.md`).
+- `/api/ops/stores` — what the three data stores hold, shown at
+  `/ops/stores`: nodes per class and edges per relationship type
+  (Neptune, through the read-only gateway), documents per class, the
+  vector field and sample documents without their vectors (search
+  index), definitions per kind and competency questions per review
+  status (document store). Each store answers on its own; when Neptune
+  cannot be asked the generated dataset is counted in its place and the
+  answer says so.
+- `/ops/architecture` — a map of the deployed components with seven
+  flows (request path, login, chat agent, semantic search, 8D report,
+  saved queries, data load) shown one step at a time. The map is drawn
+  from `web/lib/architecture-flow.ts`; its nodes carry the state from
+  `/api/ops/resources`.
 
 ### CI / CD
 - `.github/workflows/ci.yml` — 3 parallel jobs on push / PR to main

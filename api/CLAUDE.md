@@ -35,7 +35,7 @@ api/
 │   ├── esg_cbam.py          K — Scope 1/2/3 + CBAM 환산
 │   ├── pdm.py               L — Telemetry sensors + per-metric threshold alarms (readings simulated, flagged)
 │   ├── objects.py           Knowledge graph object explorer (22 classes, registry-derived synthetic subgraphs)
-│   ├── ops.py               6-area ops console (resources/ingest/guardrail/memory/eval/trace)
+│   ├── ops.py               Ops console (resources/stores/ingest/guardrail/memory/eval/trace)
 │   ├── cq.py                Competency questions — CRUD, status, comments, verify, coverage, ontology suggestion
 │   ├── metrics.py           Metric store — CRUD, validate, run
 │   ├── rules.py             Ontology rules — list (Cypher / SPARQL / SHACL) and run
@@ -64,6 +64,7 @@ api/
     ├── reranker.py          Bedrock Cohere reranker (when configured)
     ├── memory.py            DynamoDB-backed AgentCore Memory facts
     ├── infra_status.py      State of the ECS services, both database clusters, the search collection, the distribution and the user pool (`/api/ops/resources`)
+    ├── store_contents.py    What the three data stores hold: nodes per class, edges per relationship type, index documents, definitions (`/api/ops/stores`)
     └── embedding.py         Titan Embed text v2 (query side)
 ```
 
@@ -223,6 +224,22 @@ api/
   secret. The Bedrock group is `settings`, not a call. A new read needs its
   IAM grant in `infra-cdk` (ComputeStack, or EdgeStack for us-east-1
   resources) with a Jest test
+- **Store contents** (`GET /api/ops/stores`, `services/store_contents.py`) —
+  what Neptune, the search index and the document store hold. The infra
+  status rules apply: reads in parallel under a 12 s deadline, kept 30 s
+  per task, and each store answers on its own, as does each secondary
+  read of the index (class counts, vector field, samples): `error` /
+  `*_error` and empty fields, never a zero. The index is asked up to
+  eight times, one request after another (4 s each at most): a request is
+  sent only while it can still end inside the deadline, and a read left
+  unasked is `unreachable` — the group is never cut as a whole with the
+  count it had read. Graph reads go through
+  `cypher_guard.run_readonly`. When Neptune cannot be asked the generated
+  dataset is counted in its place and the answer says so
+  (`source: "dataset"`, `source_reason`). A sample carries id, class,
+  name and text; no vector, endpoint, ARN, author or owner leaves the
+  module. It uses the data access the API already has (Neptune read,
+  `aoss:DescribeIndex` / `aoss:ReadDocument`): no new IAM grant
 - **Follow-up questions on /chat** — after `runner.run_stream` finishes,
   `chat.py` calls `api/services/followups.py` with the accumulated assistant
   text + persona, generates 3 short Korean questions tuned to the active

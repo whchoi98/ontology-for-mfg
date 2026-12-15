@@ -291,7 +291,80 @@ export type InfraStatus = {
   ai: AiStatus;
 };
 
+/** What the three data stores hold (`/ops/stores`). A store with `error` was not read:
+ *  its figures are absent, never zero. */
+export type GraphClassCount = {
+  label: string;
+  /** Korean class name; null for a label the registry does not declare. */
+  ko?: string | null;
+  /** A class a traversal starts from (also indexed for search). */
+  entry: boolean;
+  count: number;
+  sample_id?: string | null;
+};
+export type GraphRelationshipCount = { rel: string; sources: string[]; targets: string[]; count: number };
+export type GraphContents = {
+  /** `dataset`: Neptune could not be asked, so the generated dataset was counted in its
+   *  place. `source_reason` says why. */
+  source?: "neptune" | "dataset" | null;
+  source_reason?: ProbeError | null;
+  nodes?: number | null;
+  edges?: number | null;
+  classes: GraphClassCount[];
+  relationships: GraphRelationshipCount[];
+  error?: ProbeError | null;
+};
+export type SearchLabelCount = { label: string; ko?: string | null; count: number };
+export type SearchVectorField = {
+  field: string;
+  dimension?: number | null;
+  method?: string | null;
+  space_type?: string | null;
+  engine?: string | null;
+};
+export type SearchSample = { id?: string | null; label?: string | null; name?: string | null; text?: string | null };
+export type SearchContents = {
+  index?: string | null;
+  documents?: number | null;
+  /** The class counts, the vector field and the samples are reads of their own: each
+   *  can fail while the document count answered. */
+  classes: SearchLabelCount[];
+  classes_error?: ProbeError | null;
+  vector?: SearchVectorField | null;
+  vector_error?: ProbeError | null;
+  samples: SearchSample[];
+  samples_error?: ProbeError | null;
+  error?: ProbeError | null;
+};
+export type DocumentKindCount = { kind: string; count: number };
+export type RecentDocument = {
+  kind: string;
+  id: string;
+  name: string;
+  version?: number | null;
+  /** ISO 8601, UTC */
+  updated_at?: string | null;
+};
+export type DocumentContents = {
+  store?: StoreBackend | null;
+  total?: number | null;
+  kinds: DocumentKindCount[];
+  /** Competency questions per review status. */
+  cq_status: Record<string, number>;
+  recent: RecentDocument[];
+  error?: ProbeError | null;
+};
+export type StoreContents = {
+  /** ISO 8601, UTC — when the reads ran (the API keeps a result for `cache_ttl_s`). */
+  checked_at: string;
+  cache_ttl_s: number;
+  graph: GraphContents;
+  search: SearchContents;
+  documents: DocumentContents;
+};
+
 export const opsResources = () => getJson<InfraStatus>(`/ops/resources`);
+export const opsStores = () => getJson<StoreContents>(`/ops/stores`);
 export const opsIngest = () => getJson<IngestStatus>(`/ops/ingest`);
 export const opsGuardrail = (minutes = 60, limit = 40) =>
   getJson<GuardrailResponse>(`/ops/guardrail?minutes=${minutes}&limit=${limit}`);
