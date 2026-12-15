@@ -77,7 +77,7 @@ ontology PoC demo (AMZN Tech, Korean / English UI). Mirrors the sister project
 │   ├── architecture.md       System design + diagrams
 │   ├── decisions/ADR-*.md    ADR-001 … ADR-014
 │   ├── runbooks/*.md         Deploy / data load / auth / model swap / SSE / CI / incidents
-│   ├── images/               Figures (SVG + 2x PNG) and the modules that build them (`src/`)
+│   ├── images/               Figures (SVG + 2x PNG), the modules that build them (`src/`) and the README screen captures (`screens/`)
 │   └── deploy-logs/          Raw deploy snapshots (use runbooks instead)
 ├── tests/                pytest — services, routers, integration, data generation, ontology
 │   └── integration/      Contract tests (12-scenario wiring, Pydantic models, graph contract)

@@ -13,6 +13,11 @@ and the properties and relationships on the schema page.
 Tests at this release: pytest 709 + 9 skipped (CI 714 + 4 skipped), web
 vitest 252, cdk Jest 63.
 
+The README opens with the detailed architecture figure, now a plain
+Markdown image instead of a `<picture>` element, and has a Screens
+section with eight captures of the main pages (`docs/images/screens/`,
+taken on a local run).
+
 ### Properties and relationships on /schema (2026-12-15)
 
 「온톨로지 스키마」 (`/schema`) shows the whole schema: the properties of
