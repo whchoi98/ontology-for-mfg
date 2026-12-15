@@ -9,10 +9,10 @@
 
 | Component | Value |
 |-----------|-------|
-| User Pool ID | `us-east-1_zQZZJRYer` |
+| User Pool ID | `us-east-1_*********` |
 | User Pool Region | `us-east-1` |
-| App Client ID | `422o42g8odcmv21860cu2jta4` |
-| Cognito Domain | `ontology-mfg-dev.auth.us-east-1.amazoncognito.com` |
+| App Client ID | `**************************` |
+| Cognito Domain | `********.auth.us-east-1.amazoncognito.com` |
 | Callback URL | `https://mfg-ontology.whchoi.net/api/auth/callback` |
 | LogoutURLs | `https://mfg-ontology.whchoi.net/`, `https://mfg-ontology.whchoi.net/api/auth/logout` |
 | Allowed OAuth flow | `code` |
@@ -22,6 +22,15 @@
 | Token checks (API) | PyJWT: RS256 signature (JWKS, cached 1h) + `exp` + `iss` + `aud` = App Client ID + `token_use=id`, 30s leeway |
 | Created by | `infra-cdk/lib/edge-stack.ts` (us-east-1) — not the AI stack |
 | Demo users | `admin@whchoi.net`, `demo@whchoi.net` (vault: `ontology-mfg-demo`; passwords set out-of-band, not by CDK) |
+
+The user pool id, the app client id and the Hosted UI domain prefix are
+masked in this document (`*`). Read the ids from the EdgeStack outputs
+`UserPoolId` and `UserPoolClientId`, and the domain from the user pool:
+
+```bash
+aws cloudformation describe-stacks --stack-name ontology-mfg-dev-edge \
+  --region us-east-1 --query 'Stacks[0].Outputs'
+```
 
 ## Login flow (v0.6.0)
 
@@ -35,7 +44,7 @@ viewer without mfg_id_token ──Lambda@Edge 302──▶ /api/auth/login
 
 `/api/auth/*` bypasses both Lambda@Edge and the API middleware. The API
 reads the App Client ID from `COGNITO_CLIENT_ID` (`settings.cognito_client_id`,
-default `422o42g8odcmv21860cu2jta4`) — it is the required `aud`, so a
+default `**************************`) — it is the required `aud`, so a
 recreated app client means updating that value too.
 
 ## Procedure
@@ -45,7 +54,7 @@ recreated app client means updating that value too.
 ```bash
 # Create
 aws cognito-idp admin-create-user \
-  --user-pool-id us-east-1_zQZZJRYer \
+  --user-pool-id us-east-1_********* \
   --username new-user@example.com \
   --user-attributes Name=email,Value=new-user@example.com Name=email_verified,Value=true \
   --temporary-password '<rotated-by-Cognito>' \
@@ -53,14 +62,14 @@ aws cognito-idp admin-create-user \
 
 # Set permanent password
 aws cognito-idp admin-set-user-password \
-  --user-pool-id us-east-1_zQZZJRYer \
+  --user-pool-id us-east-1_********* \
   --username new-user@example.com \
   --password '<from vault>' --permanent \
   --region us-east-1
 
 # Delete
 aws cognito-idp admin-delete-user \
-  --user-pool-id us-east-1_zQZZJRYer \
+  --user-pool-id us-east-1_********* \
   --username old-user@example.com --region us-east-1
 ```
 
@@ -68,7 +77,7 @@ aws cognito-idp admin-delete-user \
 
 ```bash
 aws cognito-idp admin-set-user-password \
-  --user-pool-id us-east-1_zQZZJRYer \
+  --user-pool-id us-east-1_********* \
   --username admin@whchoi.net \
   --password '<new>' --permanent \
   --region us-east-1
@@ -80,8 +89,8 @@ Update the 1Password vault `ontology-mfg-demo` with the new password.
 
 ```bash
 aws cognito-idp update-user-pool-client \
-  --user-pool-id us-east-1_zQZZJRYer \
-  --client-id 422o42g8odcmv21860cu2jta4 \
+  --user-pool-id us-east-1_********* \
+  --client-id ************************** \
   --callback-urls \
     "https://mfg-ontology.whchoi.net/api/auth/callback" \
     "https://preview.example.com/api/auth/callback" \
@@ -104,8 +113,8 @@ emits either.
 ```bash
 # Verify config is set as expected
 aws cognito-idp describe-user-pool-client \
-  --user-pool-id us-east-1_zQZZJRYer \
-  --client-id 422o42g8odcmv21860cu2jta4 \
+  --user-pool-id us-east-1_********* \
+  --client-id ************************** \
   --region us-east-1 \
   --query 'UserPoolClient.{CallbackURLs:CallbackURLs,LogoutURLs:LogoutURLs,Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes}'
 
@@ -117,12 +126,12 @@ curl -sS -o /dev/null -w "%{http_code} → %{redirect_url}\n" --max-redirs 0 \
 # Smoke — login redirect should hit Cognito hosted UI with a state
 curl -sS -o /dev/null -w "%{http_code} → %{redirect_url}\n" --max-redirs 0 \
   https://mfg-ontology.whchoi.net/api/auth/login
-# Expected: 307 → https://ontology-mfg-dev.auth.us-east-1.amazoncognito.com/login?...&state=...
+# Expected: 307 → https://********.auth.us-east-1.amazoncognito.com/login?...&state=...
 
 # Smoke — logout should hit Cognito logout with logout_uri matching a registered LogoutURL
 curl -sS -o /dev/null -w "%{http_code} → %{redirect_url}\n" --max-redirs 0 \
   https://mfg-ontology.whchoi.net/api/auth/logout
-# Expected: 307 → https://ontology-mfg-dev.auth.us-east-1.amazoncognito.com/logout?...&logout_uri=https://mfg-ontology.whchoi.net/
+# Expected: 307 → https://********.auth.us-east-1.amazoncognito.com/logout?...&logout_uri=https://mfg-ontology.whchoi.net/
 ```
 
 ## Symptoms → fixes

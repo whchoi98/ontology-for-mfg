@@ -91,8 +91,9 @@ ARM64 behind a Cognito-protected CloudFront distribution at
 
 ### Query / API
 - FastAPI 0.168 (Python 3.12) — 19 routers (12 scenarios A–L + objects +
-  ops + auth + health + cq / metrics / rules). SSE for chat / 8D; the other
-  scenarios are JSON.
+  ontology + ops + auth + cq / metrics / rules); the health check is
+  defined in `api/main.py`. SSE for chat / 8D; the other scenarios are
+  JSON.
 - Competency questions, the metric store and ontology rules (ADR-014) share
   one core — a named, registry-checked, read-only query. A CQ is verified
   in two stages (ontology: static; data: run and held against an
@@ -221,7 +222,7 @@ ARM64 behind a Cognito-protected CloudFront distribution at
   `docs/runbooks/deploy-production.md`.
 
 ### Security
-- Amazon Cognito (User Pool `us-east-1_zQZZJRYer`, created by EdgeStack)
+- Amazon Cognito (User Pool `us-east-1_*********`, created by EdgeStack)
   — email + OpenID scopes, authorization-code flow with OAuth `state`
   (`mfg_oauth_state` cookie). Lambda@Edge redirects viewers without the
   `mfg_id_token` cookie (SameSite=Lax, HttpOnly) to `/api/auth/login`. The
@@ -238,55 +239,27 @@ ARM64 behind a Cognito-protected CloudFront distribution at
 
 ## Full Architecture Diagram
 
-```
-                        ┌──────────────────────────────────────────────┐
-                        │            Browser  ←  Cognito Hosted UI    │
-                        └──────────────────────┬───────────────────────┘
-                                               │ HTTPS
-                                               ▼
-                       ┌────────────────────────────────────────────┐
-                       │  CloudFront  (mfg-ontology.whchoi.net)     │
-                       │  ACM cert · SSE compression OFF · L@Edge   │
-                       └─────────────┬─────────────────┬────────────┘
-                                     │ /api/*          │ /
-                                     ▼                 ▼
-                ┌────────────────────────────┐  ┌────────────────────┐
-                │  ALB (ap-northeast-2)      │  │  ECS Web (Next.js) │
-                │  /api/auth/* exempt        │  │  2× Fargate ARM64  │
-                └─────────────┬──────────────┘  └────────────────────┘
-                              │
-                              ▼
-                ┌────────────────────────────┐
-                │  ECS API (FastAPI)         │
-                │  2× Fargate ARM64          │
-                │  · 16 routers              │
-                │  · AgentRunner / SSE       │
-                │  · Guardrail in/out checks │
-                │  · Cypher deny-list (RO)   │
-                └──┬──────────┬──────────┬───┘
-                   │          │          │
-                   ▼          ▼          ▼
-            ┌────────┐  ┌──────────┐  ┌────────────┐
-            │Neptune │  │ AOSS     │  │  Bedrock   │
-            │ open-  │  │ BM25+KNN │  │ Sonnet 5.5 │
-            │ Cypher │  │ Korean   │  │ Haiku 5.5  │
-            │ 22 cls │  │ Nori     │  │ KB · GR    │
-            └────┬───┘  └────┬─────┘  └─────┬──────┘
-                 │           │              │
-                 ▼           ▼              ▼
-            ┌──────────────────────────────────┐
-            │   CloudWatch + AOSS metrics      │
-            │   (consumed by /api/ops/*)       │
-            └──────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/architecture-detail-en-dark.png">
+  <img src="images/architecture-detail-en-light.png" alt="Detailed architecture of ontology-for-mfg: a browser request passes CloudFront and Lambda@Edge, the ALB and the api service on ECS Fargate, which calls Bedrock, Aurora PostgreSQL, Neptune and OpenSearch Serverless">
+</picture>
+
+The figure shows the deployed components by zone (outside AWS, the
+region, the VPC) and the numbered path of a request. The three panels
+under the map hold what the map cannot show: what answers after a
+failure, which network path each call takes, and what keeps cost and
+accidents bounded. It is built by `docs/images/src/detail_architecture.py`;
+every value on it is listed with its source in `docs/images/src/sources.md`.
+A Korean version is in `images/architecture-detail-ko-{light,dark}.png`.
 
 ## Data Flow Summary
 
-```
-User → CloudFront → ALB → API → (Neptune ∪ AOSS ∪ Bedrock) → SSE → Web → User
-                                       │
-                                       └→ CloudWatch / trace ring → /api/ops/trace
-```
+A chat turn follows the orange path of the figure above, in number order:
+the browser, CloudFront with Lambda@Edge, the ALB and the API service,
+then Neptune, OpenSearch Serverless and Bedrock as the agent's tools ask
+for them. The answer streams back to the web page over SSE on the same
+path. Logs and metrics go to CloudWatch, and each tool call is kept in the
+per-task trace ring that `/api/ops/trace` reads.
 
 ## Infrastructure Tables
 

@@ -1,6 +1,24 @@
 # CHANGELOG.md
 
-## Unreleased — 2026-12-15 (properties and relationships on /schema)
+## 0.9.0 — 2026-12-15 (competency questions · metric store · rules · ops console · schema properties)
+
+Seven changes since 0.8.0, newest first. All of them were running in
+production before this release; the release names them and syncs the
+version strings. The largest is the competency question, metric store
+and rule pages on one shared core (ADR-014). The others: the models on
+global inference profiles, the API's Haiku tier on Haiku 5.5, three ops
+console pages (infra status, architecture, data stores), the CQ figures,
+and the properties and relationships on the schema page.
+
+Tests at this release: pytest 709 + 9 skipped (CI 714 + 4 skipped), web
+vitest 252, cdk Jest 63.
+
+The README opens with the detailed architecture figure, now a plain
+Markdown image instead of a `<picture>` element, and has a Screens
+section with eight captures of the main pages (`docs/images/screens/`,
+taken on a local run).
+
+### Properties and relationships on /schema (2026-12-15)
 
 「온톨로지 스키마」 (`/schema`) shows the whole schema: the properties of
 every class and every relationship type, next to the graph it already
@@ -25,11 +43,14 @@ had. The api and web images change; no IAM or CDK change.
 - `tests/api/routers/test_ontology.py` ties the document to the registry,
   to the class models, and the storage of each property to what the
   loader writes for the generated records.
+- A property whose default a factory computes shows no default, and a
+  default JSON cannot hold (a date) is shown as text. Neither takes the
+  endpoint down; no class model uses a factory today.
 - `/chat` and Manny: 「AMZN-PLANT-001 공장의 품질 인시던트 수는?」 is the
   first sample question (Quality). The agent answers it from the metric
   store (`metric_search`, then `metric_run` on `incidents_by_severity`).
 
-## Unreleased — 2026-12-15 (CQ figures on /cq)
+### CQ figures on /cq (2026-12-15)
 
 The competency question page shows the two figures of its cycle. Only the
 web image changes; no API, IAM or CDK change.
@@ -49,7 +70,7 @@ web image changes; no API, IAM or CDK change.
   its source or the page names a file that is not served.
 - `/cq` copy: 「깨진 질문」 is now 「실패하는 질문」.
 
-## Unreleased — 2026-12-15 (architecture page · data stores page)
+### Architecture page · data stores page (2026-12-15)
 
 Two ops pages in the sidebar's pipeline section. 「아키텍처와 동작 방식」
 (`/ops/architecture`), first in the section, is a map of the deployed
@@ -90,7 +111,7 @@ change: only the api and web images change.
   of the live Neptune and OpenSearch Serverless reads have not been
   observed: both are reachable only from inside the VPC.
 
-## Unreleased — 2026-12-15 (infra resource status)
+### Infra resource status (2026-12-15)
 
 A sixth ops page, 「인프라 자원 상태」 (`/ops/resources`), first in the
 sidebar's pipeline section: what the demo runs on and the state it is in.
@@ -126,7 +147,7 @@ then ComputeStack with the images (`docs/runbooks/deploy-production.md`).
 - There is no S3 group: the API reads no bucket at runtime and the four
   buckets are empty.
 
-## Unreleased — 2026-12-14 (API Haiku tier on Haiku 5.5)
+### API Haiku tier on Haiku 5.5 (2026-12-14)
 
 The API's Haiku tier — 8D writer, follow-up chips, CQ suggestion — moves
 from Haiku 4.5 to `global.anthropic.claude-haiku-5-5`. Deployed 2026-12-15
@@ -150,13 +171,13 @@ from Haiku 4.5 to `global.anthropic.claude-haiku-5-5`. Deployed 2026-12-15
   8D 9.0–10.4 s with 8 of 8 sections (25 s budget), CQ suggestion ~2.3 s
   (20 s budget).
 
-## Unreleased — 2026-12-14 (competency questions · metric store · rules · entry classes)
+### Competency questions · metric store · rules · entry classes (2026-12-14)
 
 Five questions a customer asked about running an ontology, answered in the
 demo (ADR-014). Not deployed. The rollout has an order: the API first, then
 the search index reload (`docs/runbooks/deploy-production.md`, step 6).
 
-### One core: a named, registry-checked, read-only query
+#### One core: a named, registry-checked, read-only query
 - `ontology/cypher_refs.py` reads the labels, relationship types, directed
   triples, properties and `$params` a query names and checks them against
   the registry. The graph contract test uses the same reader.
@@ -166,7 +187,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   tightened in one place (Read-only gateway, below); ADR-002 is amended
   with the new location only.
 
-### Competency questions (`/cq`, `/api/cq`)
+#### Competency questions (`/cq`, `/api/cq`)
 - Define, share, verify. Status `draft → review → approved → retired` with
   comments and a version on every edit: a stale save is a 409, and editing
   an approved question sends it back to review.
@@ -189,7 +210,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   exercise. The 8 seeded questions cover 15 / 22 classes and 15 / 27
   relationships.
 
-### Who may change a definition
+#### Who may change a definition
 - No role model exists in this API, so the rule is ownership: a metric or
   CQ a user created is updated and deleted only by that user (403 for
   anyone else); a seeded one is never deleted (the seed is written once
@@ -197,7 +218,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   the edit versioned and attributed. Reviewing a CQ stays open to
   everyone. Found by the automated security review of the first push.
 
-### Metric store (`/metrics`, `/api/metrics`)
+#### Metric store (`/metrics`, `/api/metrics`)
 - A metric is a stored definition, not a stored value: Cypher, declared
   typed parameters, a unit. Create, edit, delete, validate, run; 8 seeded.
   A trailing `LIMIT $param` is bound to the caller's value, never above
@@ -207,7 +228,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   ignored). The system prompt puts the metric store first and
   `neptune_query` second. The agent now has 7 tools.
 
-### Rules (`/rules`, `/api/rules`)
+#### Rules (`/rules`, `/api/rules`)
 - `ontology/rules.py`: 48 rules (27 range, 19 cardinality, 2 hand-written)
   declared once and rendered three ways: openCypher (the one executed),
   SPARQL (for a virtual graph, where SHACL validation is not available)
@@ -219,7 +240,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   decides that. A later rule the graph does not answer (a timeout, a 5xx)
   is that rule's `error`; the live results of the others stand.
 
-### Entry classes
+#### Entry classes
 - `NodeSpec.entry` marks the 15 classes a traversal starts from;
   `NodeSpec.ko` is the Korean class name, contract-tested against
   `web/lib/ontology-meta.ts`.
@@ -230,7 +251,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
 - The chat prompt names the entry and the leaf classes and asks for every
   traversal to start from a node it has an id for.
 
-### Loader
+#### Loader
 - `loader/run.sh` takes step names (`schema`, `graph`, `search`) from the
   task's command override and runs only those; `search` alone rebuilds the
   index and leaves the graph as it is. Until now the script read no
@@ -242,7 +263,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   expects, and the step to take before rolling the API back past them
   (`docs/runbooks/deploy-production.md` → Rollback).
 
-### Read-only gateway
+#### Read-only gateway
 - The deny-list also refuses a procedure call written with whitespace
   around the namespace dot (`CALL apoc . cypher.run(…)`,
   `CALL db . labels()`), which it let through before. `apoc.cypher.*` and
@@ -254,7 +275,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
   and as `error` on every rule) and HTTP 401 / 403 / 429 (which read as a
   refused query).
 
-### Document store
+#### Document store
 - `api/services/store.py`: one jsonb table (`mfg_docs`) on the Aurora
   PostgreSQL cluster, which nothing used until now. In-process fallback
   when it cannot be reached; every response says which one answered
@@ -281,7 +302,7 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
 - New pin: `psycopg[binary]==3.3.10` (`pip-audit`: no known
   vulnerabilities).
 
-### Web
+#### Web
 - Three pages under 온톨로지 in the sidebar: `/cq` (register, definition
   editor with the ontology suggestion, verification, review and comments,
   coverage), `/metrics` (definition editor with declared parameters,
@@ -297,12 +318,12 @@ the search index reload (`docs/runbooks/deploy-production.md`, step 6).
 - Checked in a real browser against the API on PostgreSQL 15 and on the
   memory store, at 1440 and 1024 px.
 
-### CI
+#### CI
 - The api job starts a `postgres:15` service container and sets
   `MFG_TEST_PG_DSN`, so the store tests run against a real PostgreSQL
   (they are skipped without it).
 
-### Not built, not verified
+#### Not built, not verified
 - No Ontop service, and no write-type actions: the graph stays read-only
   (ADR-002).
 - Not checked from the dev host: the seed Cypher on the deployed Neptune,
@@ -317,13 +338,13 @@ need it); CI runs those on its service container and skips the 4
 full-dataset tests, which need `make data` output: 615 + 4 skipped. Web
 vitest 191 (+56); cdk Jest 53.
 
-## Unreleased — 2026-12-13 (global inference profiles)
+### Global inference profiles (2026-12-13)
 
 Model ids and request shapes of the two dev-side Bedrock callers. Not part
 of v0.8.0; nothing here runs in the deployed services, so it needs no
 deploy.
 
-### Models
+#### Models
 - Every Claude model id the code uses is a `global.*` cross-region inference
   profile. `scripts/label_communities.py` moves from Haiku 4.5 to
   `global.anthropic.claude-haiku-5-5`; `data/synthetic/_bedrock.py` defaults
