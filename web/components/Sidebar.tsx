@@ -105,7 +105,7 @@ export function Sidebar() {
           <Mark />
           <div className="min-w-0">
             <div className="text-[15px] font-semibold text-ink-100 leading-5 truncate">Ontology MFG</div>
-            <div className="text-2xs text-ink-500 leading-4 truncate">Hi-Tech Demo · v0.8.0</div>
+            <div className="text-2xs text-ink-500 leading-4 truncate">Hi-Tech Demo · v0.9.0</div>
           </div>
         </div>
         <CompanyLogo />

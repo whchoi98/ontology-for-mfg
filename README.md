@@ -8,8 +8,9 @@ CloudFront.
 **Live demo**: [https://mfg-ontology.whchoi.net](https://mfg-ontology.whchoi.net)
 (Cognito-protected — credentials via the project owner)
 
-**Current release**: v0.8.0 (2026-12-13) — UI redesign, readable graphs,
-maintenance review. See [`CHANGELOG.md`](CHANGELOG.md).
+**Current release**: v0.9.0 (2026-12-15) — competency questions, metric
+store and ontology rules, ops console pages, schema properties. See
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## What it does
 
