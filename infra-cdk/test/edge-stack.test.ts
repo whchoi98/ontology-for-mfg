@@ -138,6 +138,62 @@ describe('EdgeStack', () => {
       );
     }
   });
+  // GET /api/ops/resources reads this distribution and this user pool. ComputeStack owns
+  // the API task role but cannot name them, so the grant is made here, on the role by name.
+  describe('infra status reads for the API task role', () => {
+    const apiPolicies = (): any[] =>
+      (Object.values(template.findResources('AWS::IAM::Policy')) as any[]).filter((p) =>
+        JSON.stringify(p.Properties.Roles ?? []).includes('ontology-mfg-dev-ecs-task-role-api'));
+
+    test('the distribution id is published where the API looks for it', () => {
+      template.hasResourceProperties('AWS::SSM::Parameter', {
+        Name: '/ontology-mfg-dev/edge/distribution-id',
+        Type: 'String',
+        Value: { Ref: 'Distribution830FAC52' },
+      });
+    });
+
+    test('one policy on the role: three reads, each on one resource of this stack', () => {
+      const policies = apiPolicies();
+      expect(policies).toHaveLength(1);
+      expect(policies[0].Properties.Roles).toEqual(['ontology-mfg-dev-ecs-task-role-api']);
+      expect(policies[0].Properties.PolicyDocument.Statement).toEqual([
+        {
+          Effect: 'Allow',
+          Action: 'cloudfront:GetDistribution',
+          Resource: { 'Fn::Join': ['', [
+            'arn:', { Ref: 'AWS::Partition' }, ':cloudfront::111111111111:distribution/',
+            { Ref: 'Distribution830FAC52' },
+          ]] },
+        },
+        {
+          Effect: 'Allow',
+          Action: 'cognito-idp:DescribeUserPool',
+          Resource: { 'Fn::GetAtt': ['UserPool6BA7E5F2', 'Arn'] },
+        },
+        {
+          Effect: 'Allow',
+          Action: 'ssm:GetParameter',
+          Resource: { 'Fn::Join': ['', [
+            'arn:', { Ref: 'AWS::Partition' }, ':ssm:us-east-1:111111111111:parameter',
+            { Ref: 'DistributionIdParam86E45413' },
+          ]] },
+        },
+      ]);
+    });
+
+    // ListDistributions returns every distribution of the account with its origin
+    // headers (other projects' X-Origin-Verify values); ListUsers returns e-mail addresses.
+    test('never a list of distributions, a read of users or a wildcard', () => {
+      const statements = apiPolicies().flatMap((p) => p.Properties.PolicyDocument.Statement);
+      const actions = statements.flatMap((s) => ([] as string[]).concat(s.Action));
+      expect(actions.filter((a) => /List|Admin|\*/.test(a))).toEqual([]);
+      for (const s of statements) {
+        expect(([] as any[]).concat(s.Resource)).not.toContain('*');
+      }
+    });
+  });
+
   // The API sends the browser to Cognito with logout_uri=https://<domain>/ (trailing
   // slash, exact match). That URL was only on the live client by hand — keep it in code.
   test('app client registers both logout URLs', () => {

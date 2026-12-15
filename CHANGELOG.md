@@ -1,9 +1,46 @@
 # CHANGELOG.md
 
+## Unreleased — 2026-12-15 (infra resource status)
+
+A sixth ops page, 「인프라 자원 상태」 (`/ops/resources`), first in the
+sidebar's pipeline section: what the demo runs on and the state it is in.
+Not deployed. The page needs IAM grants in two stacks: EdgeStack, then
+ComputeStack with the images (`docs/runbooks/deploy-production.md`).
+
+- `GET /api/ops/resources` (`api/services/infra_status.py`): the two ECS
+  services (running / desired tasks, rollout state, task definition, deploy
+  time), the Neptune and Aurora clusters (state, engine, capacity range,
+  current capacity from CloudWatch), the OpenSearch Serverless collection
+  and its index count, the CloudFront distribution, the Cognito user pool,
+  and the models the API is configured to call.
+- Each group answers on its own. A read that failed reports
+  `access_denied`, `not_configured`, `not_found`, `unreachable` or `error`
+  and the page shows that reason; a figure that was not read is a dash,
+  not a zero.
+- One describe call per resource, in parallel under a 12 s deadline; the
+  result is kept 30 s per task. Status clients time out at 2 s / 4 s and do
+  not retry.
+- Only names and states are returned: no ARN, no endpoint. The distribution
+  is read by its own id, never through a list of the account's
+  distributions (their origin headers include other projects'
+  `X-Origin-Verify` values).
+- IAM, API task role: `ecs:DescribeServices` on the two services,
+  `rds:DescribeDBClusters` on `cluster:<prefix>-*`,
+  `aoss:BatchGetCollection` for the collection named `<prefix>-search`,
+  `cloudwatch:GetMetricData` on `*` (the action has no resource-level
+  permission) from ComputeStack; `cloudfront:GetDistribution`,
+  `cognito-idp:DescribeUserPool` and `ssm:GetParameter`, each on one
+  resource, from EdgeStack, which also writes the distribution id to SSM.
+- New settings: `MFG_RESOURCE_PREFIX` (set by ComputeStack) and
+  `MFG_CLOUDFRONT_DISTRIBUTION_ID` (optional; the SSM parameter otherwise).
+- There is no S3 group: the API reads no bucket at runtime and the four
+  buckets are empty.
+
 ## Unreleased — 2026-12-14 (API Haiku tier on Haiku 5.5)
 
 The API's Haiku tier — 8D writer, follow-up chips, CQ suggestion — moves
-from Haiku 4.5 to `global.anthropic.claude-haiku-5-5`. Not deployed.
+from Haiku 4.5 to `global.anthropic.claude-haiku-5-5`. Deployed 2026-12-15
+(`e49793415013`).
 
 - `api/config.py`: the default of `MFG_HAIKU_MODEL_ID`, and
   `HAIKU_REQUEST_FIELDS` (`thinking: disabled`), which the three callers

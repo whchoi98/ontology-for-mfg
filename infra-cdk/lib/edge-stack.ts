@@ -3,6 +3,8 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -154,6 +156,38 @@ export class EdgeStack extends Stack {
       domainNames: [props.domainName],
       certificate: cert,
       comment: `${prefix} mfg-ontology distribution`,
+    });
+
+    // ==== Infra status page (GET /api/ops/resources) ====
+    // The API reads this distribution and this user pool. The grants are here, next to the
+    // resources: ComputeStack owns the role but cannot name them (this stack depends on
+    // it, from another region). The role is imported by name, as the loader role is in
+    // ComputeStack; only this policy is attached and nothing else of the role changes.
+    const distributionIdParam = new ssm.StringParameter(this, 'DistributionIdParam', {
+      parameterName: `/${prefix}/edge/distribution-id`,
+      stringValue: this.distribution.distributionId,
+      description: 'CloudFront distribution id, read by the API infra status page',
+    });
+    const apiTaskRole = iam.Role.fromRoleName(this, 'ApiTaskRole', `${prefix}-ecs-task-role-api`);
+    new iam.Policy(this, 'ApiInfraStatusPolicy', {
+      roles: [apiTaskRole],
+      statements: [
+        // GetDistribution on this one, never ListDistributions: a list returns every
+        // distribution of the account with its origin headers, other projects'
+        // X-Origin-Verify values included.
+        new iam.PolicyStatement({
+          actions: ['cloudfront:GetDistribution'],
+          resources: [this.distribution.distributionArn],
+        }),
+        new iam.PolicyStatement({
+          actions: ['cognito-idp:DescribeUserPool'],
+          resources: [this.userPool.userPoolArn],
+        }),
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [distributionIdParam.parameterArn],
+        }),
+      ],
     });
 
     Tags.of(this).add('Project', projectName);

@@ -17,7 +17,7 @@ FastAPI backend for the 12 manufacturing scenarios + ops console + auth.
 api/
 ├── main.py                  FastAPI app + middleware wiring
 ├── config.py                Settings (env-driven, validated at import)
-├── aws_clients.py           Cached boto3 client factories (locked creation, Bedrock botocore Config)
+├── aws_clients.py           Cached boto3 client factories (locked creation, Bedrock botocore Config; status clients 2 s / 4 s, no retry)
 ├── middleware_auth.py       CognitoJwtVerifier (PyJWT) + CognitoBearerAuth middleware
 ├── requirements.txt         Exact pins the image installs (root requirements.txt includes it)
 ├── Dockerfile               linux/arm64 python:3.12-slim (no gcc); runs as uid 10001 `app` (the API writes no files)
@@ -35,7 +35,7 @@ api/
 │   ├── esg_cbam.py          K — Scope 1/2/3 + CBAM 환산
 │   ├── pdm.py               L — Telemetry sensors + per-metric threshold alarms (readings simulated, flagged)
 │   ├── objects.py           Knowledge graph object explorer (22 classes, registry-derived synthetic subgraphs)
-│   ├── ops.py               5-area ops console (ingest/guardrail/memory/eval/trace)
+│   ├── ops.py               6-area ops console (resources/ingest/guardrail/memory/eval/trace)
 │   ├── cq.py                Competency questions — CRUD, status, comments, verify, coverage, ontology suggestion
 │   ├── metrics.py           Metric store — CRUD, validate, run
 │   ├── rules.py             Ontology rules — list (Cypher / SPARQL / SHACL) and run
@@ -63,6 +63,7 @@ api/
     ├── carbon_calc.py       Scope sum + CBAM conversion
     ├── reranker.py          Bedrock Cohere reranker (when configured)
     ├── memory.py            DynamoDB-backed AgentCore Memory facts
+    ├── infra_status.py      State of the ECS services, both database clusters, the search collection, the distribution and the user pool (`/api/ops/resources`)
     └── embedding.py         Titan Embed text v2 (query side)
 ```
 
@@ -206,6 +207,22 @@ api/
 - **Trace ring buffer** — `agent.recent_traces(limit, session_id)` exposes
   the last 200 tool_call events (per-instance, ECS task-local). Powers
   `/api/ops/trace`
+- **Infra status** (`GET /api/ops/resources`, `services/infra_status.py`) —
+  one describe call per resource, run in parallel under a 12 s deadline,
+  kept 30 s per task. Each group answers on its own: a read that failed
+  carries `error` (`access_denied | not_configured | not_found |
+  unreachable | error`) and empty fields — never a zero, never the last
+  good value. Only names and states leave the module: no ARN, no endpoint.
+  The distribution is read with `get_distribution` on its own id (SSM
+  `/<prefix>/edge/distribution-id`, written by EdgeStack, or
+  `MFG_CLOUDFRONT_DISTRIBUTION_ID`), field by field and never logged — the
+  response holds the `X-Origin-Verify` header value. Do not replace it with
+  `list_distributions` (every distribution of the account, other projects'
+  origin headers included). Resource names derive from
+  `MFG_RESOURCE_PREFIX`; the Aurora cluster id comes from the store's
+  secret. The Bedrock group is `settings`, not a call. A new read needs its
+  IAM grant in `infra-cdk` (ComputeStack, or EdgeStack for us-east-1
+  resources) with a Jest test
 - **Follow-up questions on /chat** — after `runner.run_stream` finishes,
   `chat.py` calls `api/services/followups.py` with the accumulated assistant
   text + persona, generates 3 short Korean questions tuned to the active

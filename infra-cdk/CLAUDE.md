@@ -10,7 +10,7 @@ AWS CDK v2 (TypeScript; aws-cdk-lib 2.279 · aws-cdk CLI 2.1150 · constructs
 infra-cdk/
 ├── bin/
 │   └── app.ts                 Entrypoint — wires all 6 stacks with cross-stack deps
-├── test/                      Jest invariants (53 tests, incl. `app.test.ts` — the real `bin/app.ts` wiring) — run `npm test`
+├── test/                      Jest invariants (63 tests, incl. `app.test.ts` — the real `bin/app.ts` wiring) — run `npm test`
 └── lib/
     ├── network-stack.ts       VPC reuse from ontology-retail-dev (cross-import via SSM)
     ├── data-stack.ts          Neptune 1.4.8.1 (serverless, DeletionPolicy Snapshot) ·
@@ -22,10 +22,11 @@ infra-cdk/
     ├── compute-stack.ts       ECR repos (IMMUTABLE tags, lifecycle) · ECS cluster ·
     │                           ApiService · WebService (image tag from SSM, circuit
     │                           breaker) · ALB · target groups · IAM task roles
-    │                           (API: Neptune read-only)
+    │                           (API: Neptune read-only, infra status describes)
     ├── edge-stack.ts          Cognito User Pool + app client + Hosted UI domain ·
     │                           CloudFront distribution · ACM cert (us-east-1) ·
-    │                           Lambda@Edge · custom domain
+    │                           Lambda@Edge · custom domain · distribution id in SSM +
+    │                           infra status policy on the API task role
     ├── observability-stack.ts CloudWatch alarms (6) · guardrail-block metric filter · dashboard
     └── lambda-edge/           index.js.tmpl — viewer-request auth redirect (no config)
 ```
@@ -105,6 +106,25 @@ See `docs/runbooks/deploy-production.md`.
   rationale: commit `eff662d`. `edge-stack.ts` registers the root URL **and**
   `/api/auth/logout` — the live client had the root URL added by hand, and
   a deploy with only the second one would have removed it (Jest locks both)
+- **Infra status grants sit in two stacks** — the API's
+  `/api/ops/resources` describes the deployment's own resources.
+  ComputeStack adds to the API task role: `ecs:DescribeServices` on the two
+  service ARNs (spelled out — a reference to the services would be a
+  cycle), `rds:DescribeDBClusters` on `cluster:<prefix>-*` (Neptune's
+  management API is RDS's), `aoss:BatchGetCollection` conditioned on
+  `aoss:collection = <prefix>-search` (the action takes no resource) and
+  `cloudwatch:GetMetricData` on `*` (no resource-level permission: an
+  account-wide metric read, used for `ServerlessDatabaseCapacity`).
+  EdgeStack owns the distribution and the user pool, and ComputeStack
+  cannot name them (Edge depends on Compute, from another region), so
+  EdgeStack imports the role by name and attaches `ApiInfraStatusPolicy`:
+  `cloudfront:GetDistribution` on this distribution,
+  `cognito-idp:DescribeUserPool` on this pool, `ssm:GetParameter` on
+  `/<prefix>/edge/distribution-id` (which it also writes). Never
+  `cloudfront:ListDistributions` or `cognito-idp:ListUsers`: the first
+  returns every distribution's origin headers, the second e-mail
+  addresses. Jest locks the exact statements and the list of unconditioned
+  `Resource: *` grants of the role
 - **Alarms read `ECS/ContainerInsights`** — `RunningTaskCount` exists only
   in that namespace (`AWS/ECS` has no such metric, so the old web alarm sat
   in `INSUFFICIENT_DATA`). Both task-count alarms (`…-web-unhealthy`,
